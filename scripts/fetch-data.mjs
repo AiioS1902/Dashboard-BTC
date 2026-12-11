@@ -1,0 +1,156 @@
+// Job planifié (GitHub Actions) : lit les API gratuites et écrit site/data.json.
+// Node 20+, sans dépendance. Usage : node scripts/fetch-data.mjs
+import { readFile, writeFile } from 'node:fs/promises';
+import { evaluate } from '../site/score.js';
+
+const OUT = new URL('../site/data.json', import.meta.url);
+const HIST = new URL('../site/history.json', import.meta.url);
+const UA = { 'User-Agent': 'dashboard-btc/1.0 (personal, non-commercial)' };
+const errors = [];
+const day = (t) => new Date(t).toISOString().slice(0, 10);
+const today = day(Date.now());
+
+async function get(url, opt = {}) {
+  const r = await fetch(url, { ...opt, headers: { ...UA, ...(opt.headers || {}) }, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return opt.text ? r.text() : r.json();
+}
+async function step(name, fn) {
+  try { return await fn(); } catch (e) { errors.push({ source: name, message: String(e.message || e) }); console.error(`✗ ${name}: ${e.message}`); return null; }
+}
+const fredCsv = async (id, days) => {
+  const start = day(Date.now() - days * 864e5);
+  const txt = await get(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=${start}`, { text: true });
+  return txt.trim().split('\n').slice(1).map((l) => l.split(',')).filter(([, v]) => v && v !== '.' && !isNaN(+v)).map(([d, v]) => [d, +v]);
+};
+
+const prev = await readFile(OUT, 'utf8').then(JSON.parse).catch(() => ({}));
+const hist = await readFile(HIST, 'utf8').then(JSON.parse).catch(() => ({ dominance: [], score: [], premium: [] }));
+const d = { updated: new Date().toISOString(), sources: {} };
+
+// Prix journalier : Kraken (720 j), secours Coinbase (300 j)
+d.price = await step('Prix Kraken', async () => {
+  const j = await get('https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1440');
+  const rows = Object.values(j.result).find(Array.isArray);
+  return { source: 'Kraken', closes: rows.map((r) => [day(r[0] * 1000), +r[4]]) };
+}) || await step('Prix Coinbase', async () => {
+  const j = await get('https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=86400');
+  return { source: 'Coinbase', closes: j.map((r) => [day(r[0] * 1000), +r[4]]).reverse() };
+});
+if (d.price) { d.price.closes = d.price.closes.slice(-400); d.price.last = d.price.closes.at(-1)[1]; }
+
+d.fng = await step('Fear & Greed', async () => {
+  const j = await get('https://api.alternative.me/fng/?limit=90');
+  const s = j.data.map((x) => [day(+x.timestamp * 1000), +x.value]).reverse();
+  return { value: +j.data[0].value, label: j.data[0].value_classification, series: s };
+});
+
+// Funding (% par 8 h) et open interest
+d.funding = {};
+d.funding.OKX = await step('Funding OKX', async () => {
+  const [h, oi] = await Promise.all([
+    get('https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=21'),
+    get('https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP'),
+  ]);
+  const rates = h.data.map((x) => +x.fundingRate * 100);
+  return { avg7d: rates.reduce((a, b) => a + b, 0) / rates.length, last: rates[0], oiUsd: +oi.data[0].oiUsd };
+});
+d.funding.Hyperliquid = await step('Funding Hyperliquid', async () => {
+  const post = (body) => get('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const [[meta, ctx], hist7] = await Promise.all([
+    post({ type: 'metaAndAssetCtxs' }),
+    post({ type: 'fundingHistory', coin: 'BTC', startTime: Date.now() - 7 * 864e5 }),
+  ]);
+  const i = meta.universe.findIndex((u) => u.name === 'BTC');
+  const rates = hist7.map((x) => +x.fundingRate * 100 * 8); // horaire -> 8 h
+  return { avg7d: rates.reduce((a, b) => a + b, 0) / rates.length, last: +ctx[i].funding * 800, oiUsd: +ctx[i].openInterest * +ctx[i].markPx };
+});
+d.oi = await step('Open interest OKX (historique)', async () => {
+  const j = await get('https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-volume?ccy=BTC&period=1D');
+  return { source: 'OKX (tous contrats BTC)', series: j.data.map((r) => [day(+r[0]), +r[1]]).reverse().slice(-60) };
+});
+d.longshort = await step('Long/short OKX', async () => {
+  const j = await get('https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy=BTC&period=1D');
+  return { series: j.data.map((r) => [day(+r[0]), +r[1]]).reverse().slice(-60) };
+});
+
+// Dominance : valeur du jour, historique construit par le job
+d.dominance = await step('Dominance CoinPaprika', async () => {
+  const j = await get('https://api.coinpaprika.com/v1/global');
+  const v = +j.bitcoin_dominance_percentage;
+  hist.dominance = [...(hist.dominance || []).filter((x) => x[0] !== today), [today, v]].slice(-400);
+  return { value: v, series: hist.dominance };
+});
+
+// Flux ETF : Farside (HTML), secours SoSoValue si la clé est configurée
+d.etf = await step('ETF Farside', async () => {
+  const html = await get('https://farside.co.uk/btc/', { text: true });
+  const days = [];
+  for (const tr of html.split(/<tr[\s>]/i).slice(1)) {
+    const cells = [...tr.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((m) => m[1].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim());
+    if (!cells.length || !/^\d{1,2} \w{3} \d{4}$/.test(cells[0])) continue;
+    const raw = cells.at(-1).replace(/,/g, '');
+    const v = raw === '-' || raw === '' ? 0 : raw.startsWith('(') ? -parseFloat(raw.slice(1)) : parseFloat(raw);
+    if (!isNaN(v)) days.push([day(Date.parse(cells[0] + ' UTC')), v]);
+  }
+  if (days.length < 5) throw new Error('tableau introuvable (format du site changé ?)');
+  return { source: 'Farside', days: days.slice(-30) };
+}) || (process.env.SOSOVALUE_API_KEY ? await step('ETF SoSoValue', async () => {
+  const j = await get('https://openapi.sosovalue.com/openapi/v1/etfs/summary-history?symbol=BTC&country_code=US&limit=30', { headers: { 'x-soso-api-key': process.env.SOSOVALUE_API_KEY } });
+  const list = j.data?.list || j.data || [];
+  return { source: 'SoSoValue', days: list.map((x) => [x.date, +x.total_net_inflow / 1e6]).reverse() };
+}) : null);
+
+d.mvrv = await step('MVRV Coin Metrics', async () => {
+  const j = await get('https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=CapMVRVCur&frequency=1d&page_size=400&paging_from=end');
+  const s = j.data.map((x) => [x.time.slice(0, 10), +x.CapMVRVCur]);
+  return { value: s.at(-1)[1], date: s.at(-1)[0], series: s };
+});
+
+d.dollar = await step('Dollar FRED', async () => ({ series: await fredCsv('DTWEXBGS', 200) }));
+d.us10y = await step('Taux 10 ans FRED', async () => ({ series: await fredCsv('DGS10', 120) }));
+d.m2 = await step('M2 FRED', async () => ({ series: await fredCsv('M2SL', 800) }));
+d.stables = await step('Stablecoins DefiLlama', async () => {
+  const j = await get('https://stablecoins.llama.fi/stablecoincharts/all');
+  return { series: j.slice(-120).map((x) => [day(+x.date * 1000), +x.totalCirculatingUSD.peggedUSD]) };
+});
+
+d.hashrate = await step('Hashrate mempool', async () => {
+  const j = await get('https://mempool.space/api/v1/mining/hashrate/3m');
+  return { series: j.hashrates.map((x) => [day(x.timestamp * 1000), x.avgHashrate]), difficulty: j.currentDifficulty };
+});
+d.premium = await step('Prime Coinbase', async () => {
+  const [cb, okx] = await Promise.all([
+    get('https://api.exchange.coinbase.com/products/BTC-USD/ticker'),
+    get('https://www.okx.com/api/v5/market/ticker?instId=BTC-USDT'),
+  ]);
+  return { pct: (+cb.price / +okx.data[0].last - 1) * 100 };
+});
+d.dvol = await step('DVOL Deribit', async () => {
+  const j = await get(`https://www.deribit.com/api/v2/public/get_volatility_index_data?currency=BTC&resolution=1D&start_timestamp=${Date.now() - 10 * 864e5}&end_timestamp=${Date.now()}`);
+  return { value: j.result.data.at(-1)[4] };
+});
+
+// BGeometrics : gratuit sans clé mais 15 appels par jour -> une lecture par jour
+if (prev.bgeo?.date === today) d.bgeo = prev.bgeo;
+else d.bgeo = await step('BGeometrics', async () => {
+  const out = { date: today };
+  for (const [k, path] of [['nupl', 'nupl'], ['mvrvz', 'mvrv-zscore'], ['puell', 'puell-multiple'], ['sopr', 'sopr']]) {
+    let j = await get(`https://bitcoin-data.com/v1/${path}/last`).catch(() => null);
+    if (!j) j = await get(`https://bitcoin-data.com/v1/${path}`).then((a) => a.at(-1));
+    const v = Object.entries(j).find(([kk, vv]) => !['d', 'unixTs', 'time'].includes(kk) && !isNaN(+vv));
+    out[k] = v ? +v[1] : null;
+  }
+  return out;
+}) || prev.bgeo || null;
+
+// Score calculé avec les réglages par défaut (pour l'historique et les alertes de l'étape 4)
+const ev = evaluate(d);
+d.score = { total: ev.total, label: ev.label, blocks: Object.fromEntries(ev.blocks.map((b) => [b.id, b.score])) };
+hist.score = [...(hist.score || []).filter((x) => x[0] !== today), [today, ev.total]].slice(-400);
+d.scoreHistory = hist.score;
+d.errors = errors;
+
+await writeFile(OUT, JSON.stringify(d));
+await writeFile(HIST, JSON.stringify(hist));
+console.log(`Score ${ev.total} (${ev.label}), ${errors.length} source(s) en erreur`);

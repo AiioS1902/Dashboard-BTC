@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tendance BTC</title>
+<meta name="claude:search" content="Tableau de bord de tendance du bitcoin qui combine une quinzaine d'indicateurs de marché gratuits en un score de -100 à +100. On y lit la tendance haussière, neutre ou baissière, une lecture pour un investissement programmé (DCA), le prix avec ses moyennes mobiles et les flux des ETF. Style instrument de mesure, échelle horizontale avec aiguille orange.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5b5f66,#9ba0a8);--line:light-dark(#cfd2d6,#2e3136);--acc:#ff4f00;--bull:light-dark(#0f7a55,#3cc18f);--bear:light-dark(#c62f2f,#f06a6a);--neu:light-dark(#7b8088,#8d929a);--ma50:light-dark(#257de0,#338ced);--ma200:light-dark(#b8860b,#d9a521)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:0 16px 48px}
+header{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-content:space-between;padding:18px 0 8px;border-bottom:1px solid var(--line)}
+header b{font-size:18px}header span{color:var(--mute);font-size:14px}
+h1{font-size:clamp(30px,5vw,48px);line-height:1.05;font-weight:700;margin:28px 0 6px}
+h2{font-size:22px;margin:40px 0 4px;font-weight:700}
+p.lead{font-size:17px;max-width:70ch;margin:8px 0 0}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+.readout{display:flex;align-items:baseline;gap:14px;margin-top:22px;flex-wrap:wrap}
+.readout strong{font-size:clamp(56px,11vw,104px);line-height:1;font-weight:500;font-variant-numeric:tabular-nums}
+.readout em{font-style:normal;font-size:22px;font-weight:500}
+.scale{position:relative;height:74px;margin:14px 0 6px}
+.track{position:absolute;inset:22px 0 auto;height:14px;display:flex;gap:2px}
+.track i{display:block;height:100%}
+.ticks{position:absolute;inset:44px 0 auto;height:26px;font-size:13px;color:var(--mute)}
+.ticks span{position:absolute;transform:translateX(-50%)}
+.ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}
+.needle{position:absolute;top:6px;width:4px;height:42px;background:var(--acc);border-radius:2px;transform:translateX(-2px);transition:left .6s}
+@media(prefers-reduced-motion:reduce){.needle{transition:none}}
+.blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin-top:18px}
+.blk{background:var(--card);border-radius:10px;padding:14px 16px}
+.blk h3{font-size:15px;margin:0;font-weight:500}.blk .n{font-size:30px;font-weight:500;font-variant-numeric:tabular-nums}
+.blk .bar{position:relative;height:8px;background:var(--line);border-radius:4px;margin:6px 0}
+.blk .bar i{position:absolute;top:-3px;width:3px;height:14px;background:var(--acc);border-radius:2px}
+.blk .bar b{position:absolute;left:50%;top:-2px;width:1px;height:12px;background:var(--mute)}
+.blk p{margin:0;font-size:13px;color:var(--mute)}
+.chart{background:var(--card);border-radius:10px;padding:12px 8px 6px;margin-top:12px;position:relative}
+.chart svg{display:block;width:100%;height:300px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mute);padding:0 8px 6px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:6px;white-space:nowrap;display:none;z-index:2}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px;margin-top:12px}
+.ind{background:var(--card);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+.ind .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.ind h4{margin:0;font-size:15px;font-weight:500}
+.ind .v{font-size:24px;font-weight:500;font-variant-numeric:tabular-nums}
+.ind p{margin:0;font-size:13px;color:var(--mute)}
+.ind .alert{color:var(--acc);font-weight:500}
+.chip{font-size:13px;font-weight:500;padding:1px 8px;border-radius:99px;border:1.5px solid currentColor;white-space:nowrap}
+.s1{color:var(--bull)}.s0{color:var(--neu)}.s-1{color:var(--bear)}.sx{color:var(--neu);opacity:.7}
+.etf{display:flex;align-items:stretch;gap:3px;height:200px;margin-top:12px;background:var(--card);border-radius:10px;padding:12px}
+.etf div{flex:1;display:flex;flex-direction:column;position:relative;padding-bottom:20px}
+.etf .up,.etf .dn{flex:1;display:flex}.etf .up{align-items:flex-end}.etf .dn{align-items:flex-start;border-top:1px solid var(--line)}
+.etf .up i,.etf .dn i{display:block;width:100%;border-radius:4px 4px 0 0}
+.etf .dn i{border-radius:0 0 4px 4px}
+.etf .up i{background:var(--bull)}.etf .dn i{background:var(--bear)}
+.etf small{position:absolute;bottom:0;left:0;right:0;text-align:center;font-size:11px;color:var(--mute)}
+details{background:var(--card);border-radius:10px;padding:12px 16px;margin-top:12px}
+summary{cursor:pointer;font-weight:500;min-height:28px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+input[type=number]{width:5.5em;font:16px Geist,system-ui;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+button{font:500 15px Geist,system-ui;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;margin:10px 8px 0 0}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+a{color:inherit}
+.scroll{overflow-x:auto}
+@media(max-width:600px){.etf div:nth-last-child(even) small{display:none}.etf{gap:2px;padding:12px 8px}}
+</style>
+</head>
+<body>
+<main>
+<header><b>Tendance BTC</b><span id="meta">Chargement des données…</span></header>
+<p class="note" id="sample" hidden></p>
+<h1 id="title">Calcul en cours</h1>
+<p class="lead" id="dca"></p>
+<p class="note">Lecture automatique des indicateurs, pas un conseil financier.</p>
+
+<div class="readout"><strong id="score">–</strong><em id="label"></em></div>
+<div class="scale" aria-hidden="true">
+  <div class="track"><i style="flex:70;background:var(--bear)"></i><i style="flex:60;background:var(--neu);opacity:.45"></i><i style="flex:70;background:var(--bull)"></i></div>
+  <div class="needle" id="needle" style="left:50%"></div>
+  <div class="ticks"><span style="left:0">−100</span><span style="left:35%">−30</span><span style="left:50%">0</span><span style="left:65%">+30</span><span style="left:100%">+100</span></div>
+</div>
+<p class="note" id="coverage"></p>
+<div class="blocks" id="blocks"></div>
+
+<h2>Prix et moyennes mobiles</h2>
+<p class="note">Clôture journalière, 365 derniers jours. Survole ou touche le graphique pour lire les valeurs.</p>
+<p class="note" id="cross"></p>
+<div class="chart" id="pchart">
+  <div class="legend"><span><i style="background:var(--ink)"></i>Prix</span><span><i style="background:var(--ma50)"></i>MM 50 j</span><span><i style="background:var(--ma200)"></i>MM 200 j</span></div>
+  <svg id="psvg" role="img" aria-label="Prix du bitcoin et moyennes mobiles 50 et 200 jours"></svg>
+  <div class="tip" id="ptip"></div>
+</div>
+
+<h2>Indicateurs du score</h2>
+<div id="inds"></div>
+
+<h2>Flux ETF spot BTC</h2>
+<p class="note" id="etfnote"></p>
+<div class="etf" id="etf"></div>
+
+<h2>Réglages et sources</h2>
+<details id="settings"><summary>Poids et seuils du score</summary>
+  <p class="note">Les poids s'appliquent dans ce navigateur. Un indicateur à 0 est affiché mais ne compte pas. Les seuils détaillés de chaque indicateur sont dans le fichier score.js.</p>
+  <div class="scroll"><table id="wtable"></table></div>
+  <p>Tendance haussière au-dessus de <input type="number" id="bullAt"> et baissière sous <input type="number" id="bearAt"></p>
+  <button id="save">Appliquer</button><button id="reset">Valeurs par défaut</button>
+</details>
+<details><summary>État des sources</summary><div id="sources"></div></details>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
