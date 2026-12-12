@@ -26,8 +26,8 @@ export const DEFAULTS = {
     funding:   { w: 10, bull: 0, bear: 0.03 },
     oi:        { w: 5,  move: 2 },
     dominance: { w: 5,  move: 0.5 },
-    mvrv:      { w: 15, bull: 1, bear: 3 },
-    fng:       { w: 10, bull: 25, bear: 75 },
+    mvrv:      { w: 25, bull: 1, bear: 3 },   // backtest 12/12/2026 : MVRV = meilleur indicateur d'opportunité
+    fng:       { w: 5,  bull: 25, bear: 75 },  // backtest : bruit quotidien, poids réduit
     dollar:    { w: 5 },
     us10y:     { w: 5,  bear: 0.25 },
     stables:   { w: 5,  move: 0.5 },
@@ -253,4 +253,68 @@ export function orderLevels(d) {
     if (pick.every((q) => Math.abs(q.v / v - 1) >= 0.03)) pick.push({ name: 'palier fixe', v, pct: -k, about: 'Palier fixe sous le prix actuel' });
   }
   return pick.sort((a, b) => b.v - a.v);
+}
+
+// ---------- Jauge de prévision ----------
+// Variables calculées de la même façon dans le job (historique) et dans la page (aujourd'hui).
+// Le modèle (régression logistique) est entraîné par scripts/predict.mjs et enregistré dans model.json.
+const HALVINGS = ['2012-11-28', '2016-07-09', '2020-05-11', '2024-04-20', '2028-04-15'].map((x) => Date.parse(x));
+export const FEATURES = {
+  mayer: 'Prix / moyenne 200 j',
+  mvrv: 'MVRV',
+  mom30: 'Variation 30 j',
+  mom90: 'Variation 90 j',
+  mom180: 'Variation 180 j',
+  drawdown: 'Écart au plus haut 1 an',
+  vol30: 'Volatilité 30 j',
+  fng: 'Fear & Greed',
+  cycleSin: 'Position dans le cycle des halvings (a)',
+  cycleCos: 'Position dans le cycle des halvings (b)',
+  dollar: 'Dollar vs sa moyenne 50 j',
+  us10y: 'Taux 10 ans, variation 30 j',
+  m2: 'M2 sur un an',
+  stables: 'Stablecoins, variation 30 j',
+};
+export function predictFeatures(d) {
+  const cl = d.price?.closes || [];
+  const c = cl.map((x) => x[1]);
+  const p = d.price?.last ?? c.at(-1);
+  const at = (n) => (c.length > n ? c[c.length - 1 - n] : null);
+  const m200 = sma(c, 200);
+  const rets = c.slice(-31).map((v, i, a) => (i ? Math.log(v / a[i - 1]) : null)).slice(1);
+  const sd = rets.length > 20 ? Math.sqrt(rets.reduce((a, r) => a + r * r, 0) / rets.length) : null;
+  const t = cl.length ? Date.parse(cl.at(-1)[0]) : Date.now();
+  const h = HALVINGS.filter((x) => x <= t).at(-1);
+  const phase = h ? (t - h) / (1461 * 864e5) : null;
+  const ds = (d.dollar?.series || []).map((x) => x[1]); const dm = sma(ds, 50);
+  const ys = d.us10y?.series; const m2s = d.m2?.series; const st = d.stables?.series;
+  const lg = (x) => (x > 0 ? Math.log(x) : null);
+  return {
+    mayer: p && m200 ? lg(p / m200) : null,
+    mvrv: lg(d.mvrv?.value),
+    mom30: at(30) ? lg(p / at(30)) : null,
+    mom90: at(90) ? lg(p / at(90)) : null,
+    mom180: at(180) ? lg(p / at(180)) : null,
+    drawdown: c.length > 30 ? lg(p / Math.max(...c.slice(-365))) : null,
+    vol30: sd,
+    fng: d.fng?.value != null ? d.fng.value / 100 : null,
+    cycleSin: phase != null ? Math.sin(2 * Math.PI * phase) : null,
+    cycleCos: phase != null ? Math.cos(2 * Math.PI * phase) : null,
+    dollar: dm ? ds.at(-1) / dm - 1 : null,
+    us10y: ys?.length ? last(ys) - (ago(ys, 30) ?? last(ys)) : null,
+    m2: m2s?.length > 12 ? last(m2s) / (ago(m2s, 365) ?? m2s[0][1]) - 1 : null,
+    stables: st?.length > 30 ? last(st) / ago(st, 30) - 1 : null,
+  };
+}
+// Probabilité (0-1) que le prix soit plus haut à l'horizon du modèle, et contribution de chaque variable
+export function predict(d, model) {
+  if (!model?.w) return null;
+  const f = predictFeatures(d);
+  let z = model.b; const parts = [];
+  model.features.forEach((k, i) => {
+    const v = f[k]; const zs = v == null || !isFinite(v) ? 0 : (v - model.mean[i]) / (model.std[i] || 1);
+    const ctb = model.w[i] * Math.max(-4, Math.min(4, zs));
+    z += ctb; parts.push({ k, name: FEATURES[k] || k, ctb, missing: v == null });
+  });
+  return { p: 1 / (1 + Math.exp(-z)), parts: parts.sort((a, b) => Math.abs(b.ctb) - Math.abs(a.ctb)) };
 }

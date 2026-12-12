@@ -26,11 +26,12 @@ p.lead{font-size:17px;max-width:70ch;margin:8px 0 0}
 .track{position:absolute;inset:22px 0 auto;height:14px;display:flex;gap:2px}
 .track i{display:block;height:100%}
 .ticks{position:absolute;inset:44px 0 auto;height:26px;font-size:13px;color:var(--mute)}
-.ticks span{position:absolute;transform:translateX(-50%)}
+.ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}
 .needle{position:absolute;top:6px;width:4px;height:42px;background:var(--acc);border-radius:2px;transform:translateX(-2px);transition:left .6s}
 @media(prefers-reduced-motion:reduce){.needle{transition:none}}
-.gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:8px 40px}
+.gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px 40px}
+.pwhy{background:transparent;padding:0;margin-top:8px}.pwhy summary{font-size:14px}.pwhy li{font-size:14px}
 .gauges .gh{margin:26px 0 0}.gauges .readout{margin-top:8px}
 .plan{background:var(--card);border-radius:10px;padding:14px 16px;margin-top:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px 32px}
 .plan .x{font-size:40px;font-weight:500;line-height:1.1;font-variant-numeric:tabular-nums}
@@ -106,6 +107,18 @@ a{color:inherit}
   <div class="ticks"><span style="left:0">−100</span><span style="left:25%">−50</span><span style="left:50%">0</span><span style="left:75%">+50</span><span style="left:100%">+100</span></div>
 </div>
 <p class="note" id="ocoverage"></p>
+</section>
+<section>
+<h2 class="gh">Prévision à 3 mois</h2>
+<p class="note">Probabilité que le BTC soit plus haut dans 90 jours, selon un modèle entraîné sur l'historique depuis 2013.</p>
+<div class="readout"><strong id="pscore">–</strong><em id="plabel"></em></div>
+<div class="scale" aria-hidden="true">
+  <div class="track"><i style="flex:40;background:var(--bear)"></i><i style="flex:20;background:var(--neu);opacity:.45"></i><i style="flex:40;background:var(--bull)"></i></div>
+  <div class="needle" id="pneedle" style="left:50%"></div>
+  <div class="ticks"><span style="left:0">0 %</span><span style="left:40%">40 %</span><span style="left:60%">60 %</span><span style="left:100%">100 %</span></div>
+</div>
+<p class="note" id="pcoverage"></p>
+<details class="pwhy"><summary>Pourquoi ce chiffre, et quelle fiabilité ?</summary><div id="pwhy"></div></details>
 </section>
 </div>
 <div class="plan" id="plan"></div>
