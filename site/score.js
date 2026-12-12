@@ -1,19 +1,25 @@
 // Calcul du score de tendance BTC.
 // Partagé entre la page (navigateur) et le job GitHub Actions (Node).
-// Chaque indicateur renvoie +1 (haussier), 0 (neutre) ou -1 (baissier), multiplié par son poids.
+// Deux jauges distinctes :
+// - la tendance du marché (blocs Tendance + Macro) : +1 le marché monte, -1 il baisse ;
+// - l'opportunité d'achat DCA (bloc Opportunité) : +1 bon marché / peur, -1 cher / euphorie.
+// Les deux ne se compensent plus : un marché qui chute et devient bon marché donne
+// « tendance baissière » ET « opportunité forte ».
 
 export const BLOCKS = [
-  { id: 'trend', name: 'Tendance', dca: 'Le marché monte ou baisse : rythme des achats et placement des ordres spot' },
-  { id: 'value', name: 'Valorisation et sentiment', dca: "Le prix est cher ou bon marché : renforcer le DCA quand c'est bas" },
-  { id: 'macro', name: 'Macro et liquidité', dca: 'Le vent de fond, lent' },
+  { id: 'trend', gauge: 'dir', name: 'Tendance', dca: 'Le marché monte ou baisse : rythme des achats et placement des ordres spot' },
+  { id: 'macro', gauge: 'dir', name: 'Macro et liquidité', dca: 'Le vent de fond, lent' },
+  { id: 'value', gauge: 'opp', name: "Opportunité d'achat", dca: "Le prix est cher ou bon marché, la foule a peur ou est euphorique : renforcer le DCA quand c'est favorable" },
   { id: 'context', name: 'Contexte (hors score par défaut)', dca: 'Indicateurs complémentaires, poids 0 tant que tu ne les actives pas' },
 ];
 
 // Seuils et poids par défaut (doc des sources, validés le 11/12/2026). Modifiables dans la page.
 export const DEFAULTS = {
   bullAt: 30, bearAt: -30,
+  oppHigh: 50, oppLow: -50,
   ind: {
     ma:        { w: 20 },
+    momentum:  { w: 15, move: 10 },
     etf:       { w: 15, bull: 1000, bear: -1000, alertDay: 500 },
     funding:   { w: 10, bull: 0, bear: 0.03 },
     oi:        { w: 5,  move: 2 },
@@ -66,6 +72,11 @@ const RULES = {
     const s = p > m200 && m50 > m200 ? 1 : p < m200 && m50 < m200 ? -1 : 0;
     return { s, v: `${fmt(p, 0)} $`, why: `MM50 ${fmt(m50, 0)} $, MM200 ${fmt(m200, 0)} $`, extra: { m50, m200 } };
   } },
+  momentum: { block: 'trend', name: 'Variation du prix (90 j)', about: 'Évolution du prix sur 3 mois : mesure la force et le sens du mouvement récent.', f(d, c) {
+    const s = d.price?.closes; const dd = pct(last(s), ago(s, 90));
+    if (dd == null) return null;
+    return { s: dd > c.move ? 1 : dd < -c.move ? -1 : 0, v: `${sign(dd)}${fmt(dd)} %`, why: `Hausse de plus de ${n(c.move)} % = haussier, baisse de plus de ${n(c.move)} % = baissier` };
+  } },
   etf: { block: 'trend', name: 'Flux ETF spot (5 jours)', about: 'Argent qui entre ou sort des ETF bitcoin américains : la demande des investisseurs institutionnels.', f(d, c) {
     const days = d.etf?.days || [];
     if (days.length < 3) return null;
@@ -75,11 +86,11 @@ const RULES = {
       why: `Haussier au-dessus de ${money(c.bull)}, baissier sous ${money(c.bear)}`,
       alert: big.length ? `Gros inflow : ${big.map((x) => `${money(x[1])} le ${x[0]}`).join(', ')}` : null };
   } },
-  funding: { block: 'trend', name: 'Funding (moyenne 7 j)', about: 'Frais payés entre acheteurs et vendeurs de contrats perpétuels : positif quand la foule parie à la hausse avec levier.', f(d, c) {
+  funding: { block: 'value', name: 'Funding (moyenne 7 j)', about: 'Frais payés entre acheteurs et vendeurs de contrats perpétuels : positif quand la foule parie à la hausse avec levier.', f(d, c) {
     const b = blendFunding(d.funding);
     if (!b) return null;
     return { s: b.avg7d < c.bull ? 1 : b.avg7d > c.bear ? -1 : 0, v: `${fmt(b.avg7d, 4)} % / 8 h`,
-      why: `Négatif = shorts en excès (haussier), au-dessus de ${n(c.bear)} % = levier long (baissier). Sources : ${b.names.join(', ')}` };
+      why: `Négatif = shorts en excès (favorable à l'achat), au-dessus de ${n(c.bear)} % = levier long en excès (défavorable). Sources : ${b.names.join(', ')}` };
   } },
   oi: { block: 'trend', name: 'Open interest (7 j)', about: 'Montant total des contrats à terme ouverts : mesure le levier en jeu sur le marché.', f(d, c) {
     const s = d.oi?.series, closes = d.price?.closes;
@@ -99,7 +110,7 @@ const RULES = {
   } },
   mvrv: { block: 'value', name: 'MVRV', about: "Valeur de marché divisée par le prix moyen d'achat des bitcoins détenus : sous 1, le détenteur moyen est en perte.", f(d, c) {
     const v = d.mvrv?.value; if (v == null) return null;
-    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `Sous ${n(c.bull)} = prix sous le coût moyen des détenteurs (haussier), au-dessus de ${n(c.bear)} = surchauffe` };
+    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `Sous ${n(c.bull)} = prix sous le coût moyen des détenteurs (favorable), au-dessus de ${n(c.bear)} = surchauffe` };
   } },
   fng: { block: 'value', name: 'Fear & Greed', about: 'Indice de sentiment de 0 (peur extrême) à 100 (avidité extrême), calculé sur volatilité, volumes et réseaux sociaux.', f(d, c) {
     const v = d.fng?.value; if (v == null) return null;
@@ -165,19 +176,23 @@ export function evaluate(data, cfg = DEFAULTS) {
     return wsum ? Math.round((ok.reduce((a, r) => a + r.w * r.s, 0) / wsum) * 100) : null;
   };
   const blocks = BLOCKS.map((b) => ({ ...b, score: score(rows.filter((r) => r.block === b.id)) }));
-  const total = score(rows);
+  const inGauge = (g) => rows.filter((r) => BLOCKS.find((b) => b.id === r.block)?.gauge === g);
+  const dirRows = inGauge('dir'), oppRows = inGauge('opp');
+  const total = score(dirRows), opp = score(oppRows);
   const bullAt = cfg.bullAt ?? DEFAULTS.bullAt, bearAt = cfg.bearAt ?? DEFAULTS.bearAt;
+  const oppHigh = cfg.oppHigh ?? DEFAULTS.oppHigh, oppLow = cfg.oppLow ?? DEFAULTS.oppLow;
   const label = total == null ? 'Indisponible' : total > bullAt ? 'Haussière' : total < bearAt ? 'Baissière' : 'Neutre';
-  const coverage = rows.filter((r) => r.w > 0 && r.s != null).reduce((a, r) => a + r.w, 0) / (rows.reduce((a, r) => a + (r.w > 0 ? r.w : 0), 0) || 1);
-  const used = rows.filter((r) => r.w > 0 && r.s != null).length, weighted = rows.filter((r) => r.w > 0).length;
-  return { rows, blocks, total, label, coverage, used, weighted };
+  const oppLabel = opp == null ? 'Indisponible' : opp >= oppHigh ? 'Forte' : opp <= oppLow ? 'Faible' : 'Moyenne';
+  const counted = (list) => ({ used: list.filter((r) => r.w > 0 && r.s != null).length, weighted: list.filter((r) => r.w > 0).length });
+  const { used, weighted } = counted(dirRows);
+  return { rows, blocks, total, label, opp, oppLabel, oppCount: counted(oppRows), used, weighted };
 }
 
-// Lecture DCA en une phrase, à partir des sous-scores tendance et valorisation
+// Lecture DCA en une phrase, à partir des deux jauges
 export function dcaReading(ev) {
-  const t = ev.blocks.find((b) => b.id === 'trend')?.score, v = ev.blocks.find((b) => b.id === 'value')?.score;
+  const t = ev.total, v = ev.opp;
   if (t == null || v == null) return 'Données insuffisantes pour une lecture DCA.';
-  const cheap = v >= 50, dear = v <= -50, up = t > 30, down = t < -30;
+  const cheap = ev.oppLabel === 'Forte', dear = ev.oppLabel === 'Faible', up = ev.label === 'Haussière', down = ev.label === 'Baissière';
   if (cheap && down) return "Prix bas mais tendance encore baissière : zone d'accumulation, DCA régulier, ordres spot étagés sous le prix.";
   if (cheap) return "Prix bas et tendance qui ne baisse plus : contexte favorable pour renforcer le DCA.";
   if (dear && up) return 'Tendance haussière mais marché cher : garder le rythme du DCA sans le renforcer.';

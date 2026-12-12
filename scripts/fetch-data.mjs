@@ -146,8 +146,9 @@ else d.bgeo = await step('BGeometrics', async () => {
 
 // Score calculé avec les réglages par défaut (pour l'historique et les alertes de l'étape 4)
 const ev = evaluate(d);
-d.score = { total: ev.total, label: ev.label, blocks: Object.fromEntries(ev.blocks.map((b) => [b.id, b.score])) };
+d.score = { total: ev.total, label: ev.label, opp: ev.opp, oppLabel: ev.oppLabel, blocks: Object.fromEntries(ev.blocks.map((b) => [b.id, b.score])) };
 hist.score = [...(hist.score || []).filter((x) => x[0] !== today), [today, ev.total]].slice(-400);
+hist.opp = [...(hist.opp || []).filter((x) => x[0] !== today), [today, ev.opp]].slice(-400);
 d.scoreHistory = hist.score;
 d.errors = errors;
 
