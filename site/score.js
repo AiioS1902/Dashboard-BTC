@@ -26,8 +26,8 @@ export const DEFAULTS = {
     funding:   { w: 10, bull: 0, bear: 0.03 },
     oi:        { w: 5,  move: 2 },
     dominance: { w: 5,  move: 0.5 },
-    mvrv:      { w: 15, bull: 1, bear: 3 },
-    fng:       { w: 10, bull: 25, bear: 75 },
+    mvrv:      { w: 25, bull: 1, bear: 3 },   // backtest 12/12/2026 : MVRV = meilleur indicateur d'opportunité
+    fng:       { w: 5,  bull: 25, bear: 75 },  // backtest : bruit quotidien, poids réduit
     dollar:    { w: 5 },
     us10y:     { w: 5,  bear: 0.25 },
     stables:   { w: 5,  move: 0.5 },
