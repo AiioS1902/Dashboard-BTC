@@ -1,0 +1,15 @@
+{
+  "_aide": "Seuils des alertes Telegram. Modifie une valeur puis enregistre : elle s'applique au passage suivant du job.",
+  "zoneMarge": 5,
+  "etfFluxMillions": 500,
+  "fearGreedSous": 10,
+  "fearGreedRearmement": 20,
+  "mvrvSous": 1,
+  "mvrvAuDessus": 3.5,
+  "fundingAuDessus": 0.05,
+  "fundingSous": -0.01,
+  "achatStrategyMinBtc": 10000,
+  "venteIbitPct": 1,
+  "zoneLiquiditeEcartPct": 2,
+  "zoneLiquiditeMinPassages": 6
+}

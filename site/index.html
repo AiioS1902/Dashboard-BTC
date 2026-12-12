@@ -74,12 +74,16 @@ button{font:500 15px Geist,system-ui;min-height:44px;padding:0 16px;border-radiu
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 a{color:inherit}
 .scroll{overflow-x:auto}
+.nw{white-space:nowrap}
+.stale{color:var(--bear);font-weight:700}.late{color:var(--acc)}
+.stalebox{background:var(--bear);color:#fff;border-radius:10px;padding:10px 14px;margin:12px 0 0;font-weight:500}
 @media(max-width:600px){.etf div:nth-last-child(even) small{display:none}.etf{gap:2px;padding:12px 8px}}
 </style>
 </head>
 <body>
 <main>
 <header><b>Tendance BTC</b><span id="meta">Chargement des données…</span></header>
+<p class="stalebox" id="stalebox" hidden></p>
 <p class="note" id="sample" hidden></p>
 <h1 id="title">Calcul en cours</h1>
 <p class="lead" id="dca"></p>
@@ -136,12 +140,16 @@ a{color:inherit}
 <p class="note">Clôture journalière, 365 derniers jours. Survole ou touche le graphique pour lire les valeurs.</p>
 <p class="note" id="cross"></p>
 <div class="chart" id="pchart">
-  <div class="legend"><span><i style="background:var(--ink)"></i>Prix</span><span><i style="background:var(--ma50)"></i>MM 50 j</span><span><i style="background:var(--ma200)"></i>MM 200 j</span><span><i style="background:var(--real)"></i>Prix réalisé</span><span><i style="background:var(--mstr)"></i>Prix moyen Strategy</span><span><i style="background:var(--ibit)"></i>Prix moyen IBIT</span></div>
+  <div class="legend"><span><i style="background:var(--ink)"></i>Prix</span><span><i style="background:var(--ma50)"></i>MM 50 j</span><span><i style="background:var(--ma200)"></i>MM 200 j</span><span><i style="background:var(--real)"></i>Prix réalisé</span><span><i style="background:var(--mstr)"></i>Prix moyen Strategy</span><span><i style="background:var(--ibit)"></i>Prix moyen IBIT</span><span><i style="background:var(--bull)"></i>Mur d'achat</span><span><i style="background:var(--bear)"></i>Mur de vente</span></div>
   <svg id="psvg" role="img" aria-label="Prix du bitcoin et moyennes mobiles 50 et 200 jours"></svg>
   <div class="tip" id="ptip"></div>
 </div>
 
 <details><summary>Niveaux de prix clés</summary><div class="scroll" id="levels"></div></details>
+
+<h2>Zones de liquidité</h2>
+<p class="note">Gros ordres en attente dans les carnets de Kraken, Coinbase, OKX et Binance : les murs d'achat peuvent freiner une baisse (supports), les murs de vente une hausse (résistances). Utile pour placer tes ordres limites juste au-dessus d'un mur d'achat durable.</p>
+<div id="book"></div>
 
 <h2>Indicateurs du score</h2>
 <div id="inds"></div>
@@ -172,7 +180,8 @@ a{color:inherit}
   <p>Tendance haussière au-dessus de <input type="number" id="bullAt"> et baissière sous <input type="number" id="bearAt"></p>
   <button id="save">Appliquer</button><button id="reset">Valeurs par défaut</button>
 </details>
-<details><summary>État des sources</summary><div id="sources"></div></details>
+<details><summary>Alertes Telegram</summary><div id="alertlog"></div></details>
+<details id="srcs"><summary>État des sources</summary><div id="sources"></div></details>
 </main>
 
 <script type="module" src="app.js"></script>

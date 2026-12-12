@@ -243,6 +243,71 @@ d.holders = {
 };
 delete d.mstrRaw;
 
+// Zones de liquidité : murs d'ordres dans les carnets de Kraken, Coinbase, OKX et Binance.
+// Les prix sont regroupés par tranches (0,25 % du prix) ; un « mur » est une tranche bien plus chargée que la normale.
+// Chaque passage garde une photo des murs : un mur vu à plusieurs passages de suite est un mur durable
+// (ordres maintenus ou renouvelés au même prix : version simple de la détection d'icebergs).
+const books = {};
+const side = (rows, f = (r) => [+r[0], +r[1]]) => rows.map(f).filter(([p, q]) => p > 0 && q > 0);
+books.Kraken = await step('Carnet Kraken', async () => {
+  const j = await get('https://api.kraken.com/0/public/Depth?pair=XBTUSD&count=500');
+  const b = Object.values(j.result)[0];
+  return { bids: side(b.bids), asks: side(b.asks) };
+});
+books.Coinbase = await step('Carnet Coinbase', async () => {
+  const j = await get('https://api.exchange.coinbase.com/products/BTC-USD/book?level=2');
+  return { bids: side(j.bids), asks: side(j.asks) };
+});
+books.OKX = await step('Carnet OKX', async () => {
+  const j = await get('https://www.okx.com/api/v5/market/books-full?instId=BTC-USDT&sz=5000')
+    .catch(() => get('https://www.okx.com/api/v5/market/books?instId=BTC-USDT&sz=400'));
+  return { bids: side(j.data[0].bids), asks: side(j.data[0].asks) };
+});
+books.Binance = await step('Carnet Binance', async () => {
+  const j = await get('https://data-api.binance.vision/api/v3/depth?symbol=BTCUSDT&limit=5000');
+  return { bids: side(j.bids), asks: side(j.asks) };
+});
+hist.walls = hist.walls || [];
+d.book = await step('Zones de liquidité', async () => {
+  const ok = Object.entries(books).filter(([, b]) => b && b.bids.length && b.asks.length);
+  if (!ok.length) throw new Error('aucun carnet lu');
+  const mid = d.price?.last || (ok[0][1].bids[0][0] + ok[0][1].asks[0][0]) / 2;
+  const raw = mid * 0.0025, mag = 10 ** Math.floor(Math.log10(raw));
+  const bin = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((x) => x >= raw);
+  const range = 0.15;
+  const bins = new Map(); // prix de la tranche -> { bid|ask, total, ex: {nom: BTC} }
+  const cover = {};
+  for (const [name, b] of ok) {
+    for (const [s, rows] of [['bid', b.bids], ['ask', b.asks]]) {
+      for (const [p, q] of rows) {
+        if (Math.abs(p / mid - 1) > range) continue;
+        const k = Math.round(p / bin) * bin, key = `${s}:${k}`;
+        const x = bins.get(key) || { side: s, price: k, btc: 0, ex: {} };
+        x.btc += q; x.ex[name] = (x.ex[name] || 0) + q;
+        bins.set(key, x);
+      }
+    }
+    const lo = Math.min(...b.bids.map((r) => r[0])), hi = Math.max(...b.asks.map((r) => r[0]));
+    cover[name] = { bas: Math.round((lo / mid - 1) * 1000) / 10, haut: Math.round((hi / mid - 1) * 1000) / 10 };
+  }
+  const all = [...bins.values()];
+  const med = all.map((x) => x.btc).sort((a, b) => a - b)[Math.floor(all.length / 2)] || 1;
+  // Murs : au moins 3 fois la tranche médiane, les 6 plus gros de chaque côté
+  const pick = (s) => all.filter((x) => x.side === s && x.btc >= 3 * med && Math.abs(x.price / mid - 1) >= 0.005) // hors écart immédiat autour du prix.sort((a, b) => b.btc - a.btc).slice(0, 6);
+  const walls = [...pick('bid'), ...pick('ask')];
+  const snap = [new Date().toISOString(), walls.map((w) => [w.side, w.price, Math.round(w.btc)])];
+  hist.walls = [...hist.walls, snap].slice(-12); // 12 passages = environ 24 h
+  const seen = (w) => hist.walls.filter(([, ws]) => ws.some(([s, p]) => s === w.side && Math.abs(p - w.price) <= bin)).length;
+  return {
+    at: snap[0], mid: Math.round(mid), bin, median: Math.round(med * 10) / 10, cover, passages: hist.walls.length,
+    walls: walls.map((w) => ({
+      side: w.side, price: w.price, btc: Math.round(w.btc * 10) / 10, usd: Math.round(w.btc * w.price),
+      pct: Math.round((w.price / mid - 1) * 1000) / 10, ratio: Math.round((w.btc / med) * 10) / 10, seen: seen(w),
+      ex: Object.fromEntries(Object.entries(w.ex).map(([k, v]) => [k, Math.round(v * 10) / 10])),
+    })).sort((a, b) => b.price - a.price),
+  };
+});
+
 // Score calculé avec les réglages par défaut (pour l'historique et les alertes de l'étape 4)
 const ev = evaluate(d);
 d.score = { total: ev.total, label: ev.label, opp: ev.opp, oppLabel: ev.oppLabel, blocks: Object.fromEntries(ev.blocks.map((b) => [b.id, b.score])) };
