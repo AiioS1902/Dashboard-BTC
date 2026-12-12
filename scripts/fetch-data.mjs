@@ -160,22 +160,30 @@ function strategyFromPurchases(rows) {
     return [dt, Math.round(held), held ? Math.round(cost / held) : null];
   });
 }
-if (prev.holders?.mstr?.fetched === today) d.mstrRaw = prev.holders.mstr;
-else d.mstrRaw = (process.env.SOSOVALUE_API_KEY ? await step('Strategy SoSoValue', async () => {
+if (prev.holders?.mstr?.fetched === today && prev.holders.mstr.v === 2) d.mstrRaw = prev.holders.mstr;
+else {
+  const fromSoso = process.env.SOSOVALUE_API_KEY ? await step('Strategy SoSoValue', async () => {
   const all = [];
   let end = null;
-  for (let i = 0; i < 5; i++) {
+  // Pages successives en remontant le temps, jusqu'au premier achat (BTC détenus = BTC achetés)
+  for (let i = 0; i < 10; i++) {
     const page = await soso(`/btc-treasuries/MSTR/purchase-history?limit=100${end ? `&end_date=${end}` : ''}`);
     const fresh = page.filter((x) => !all.some((y) => y.date === x.date));
     all.push(...fresh);
-    if (page.length < 100 || !fresh.length) break;
-    end = day(Math.min(...page.map((x) => Date.parse(x.date))) - 864e5);
+    if (!fresh.length) break;
+    const first = fresh.reduce((a, x) => (Date.parse(x.date) < Date.parse(a.date) ? x : a));
+    if (+first.btc_holding <= +first.btc_acq) break;
+    end = day(Date.parse(first.date) - 864e5);
   }
   all.sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+  // Historique incomplet : le prix moyen recalculé serait faux -> on ne garde que les BTC détenus
+  const complete = all.length && +all[0].btc_holding <= +all[0].btc_acq * 1.01;
   const computed = strategyFromPurchases(all.map((x) => [day(Date.parse(x.date)), +x.btc_acq, +x.acq_cost, +x.btc_holding]));
   // avg_btc_cost = coût moyen cumulé publié ; à défaut, recalculé à partir des achats
-  return { source: 'SoSoValue', fetched: today, series: computed.map(([dt, h, c], i) => [dt, h, Math.round(+all[i].avg_btc_cost) || c]) };
-}) : null) || await step('Strategy strategy.com', async () => {
+  return { source: 'SoSoValue', fetched: today, v: 2, complete, series: computed.map(([dt, h, c], i) => [dt, h, Math.round(+all[i].avg_btc_cost) || (complete ? c : null)]) };
+}) : null;
+  // Historique SoSoValue incomplet (prix moyen inconnu) : on tente le tableau complet de strategy.com
+  const fromSite = fromSoso?.complete ? null : await step('Strategy strategy.com', async () => {
   const html = await get('https://www.strategy.com/purchases', { text: true, headers: { 'User-Agent': 'Mozilla/5.0 (dashboard-btc, usage personnel)' } });
   const rows = [];
   for (const tr of html.split(/<tr[\s>]/i).slice(1)) {
@@ -191,8 +199,10 @@ else d.mstrRaw = (process.env.SOSOVALUE_API_KEY ? await step('Strategy SoSoValue
   }
   if (rows.length < 20) throw new Error('tableau introuvable (page chargée en JavaScript ?)');
   rows.sort((a, b) => a[0].localeCompare(b[0]));
-  return { source: 'strategy.com', fetched: today, series: strategyFromPurchases(rows) };
-}) || prev.holders?.mstr || null;
+  return { source: 'strategy.com', fetched: today, v: 2, series: strategyFromPurchases(rows) };
+  });
+  d.mstrRaw = fromSite || fromSoso || prev.holders?.mstr || null;
+}
 
 // IBIT : BTC détenus (fichier quotidien d'iShares), coût moyen estimé = flux nets cumulés / BTC détenus (SoSoValue)
 hist.ibit = hist.ibit || [];

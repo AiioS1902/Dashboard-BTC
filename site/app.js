@@ -193,7 +193,7 @@ function renderHolders() {
     return `<div class="ind"><div class="top"><h4>${esc(name)}</h4><span class="chip ${cls}">${txt}</span></div>
       <div class="v">${fr(btc)} BTC</div><p>${esc(about)}</p>
       <p>Au ${new Date(dt + 'T12:00').toLocaleDateString('fr-FR')}${dd != null ? ` · ${dd > 0 ? '+' : ''}${fr(dd)} BTC sur 30 j (${ddp > 0 ? '+' : ''}${fr(ddp, 1)} %)` : ''}</p>
-      <p>${cost ? `Prix moyen d'achat ${fr(cost)} $ · prix actuel ${gap >= 0 ? 'au-dessus' : 'en dessous'} de ${fr(Math.abs(gap), 1)} %${gap < 0 ? ' (en perte latente)' : ''}` : "Prix moyen d'achat indisponible (clé SoSoValue nécessaire)"}</p>
+      <p>${cost ? `Prix moyen d'achat ${fr(cost)} $ · prix actuel ${gap >= 0 ? 'au-dessus' : 'en dessous'} de ${fr(Math.abs(gap), 1)} %${gap < 0 ? ' (en perte latente)' : ''}` : "Prix moyen d'achat indisponible pour l'instant (historique des achats incomplet)"}</p>
       ${ddp != null && ddp < -2 ? `<p class="alert">Vente importante : ${fr(dd)} BTC en 30 jours</p>` : ''}<p>Source : ${esc(x.source)}</p></div>`;
   };
   $('holders').innerHTML = card('Strategy (MSTR)', h.mstr, "Société cotée de Michael Saylor, premier détenteur d'entreprise ; avoirs publiés à chaque achat (formulaire 8-K).")
