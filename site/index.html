@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5b5f66,#9ba0a8);--line:light-dark(#cfd2d6,#2e3136);--acc:#ff4f00;--bull:light-dark(#0f7a55,#3cc18f);--bear:light-dark(#c62f2f,#f06a6a);--neu:light-dark(#7b8088,#8d929a);--ma50:light-dark(#257de0,#338ced);--ma200:light-dark(#b8860b,#d9a521);--mstr:light-dark(#d9480f,#ff7a3d);--ibit:light-dark(#6741d9,#9d7bff)}
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5b5f66,#9ba0a8);--line:light-dark(#cfd2d6,#2e3136);--acc:#ff4f00;--bull:light-dark(#0f7a55,#3cc18f);--bear:light-dark(#c62f2f,#f06a6a);--neu:light-dark(#7b8088,#8d929a);--ma50:light-dark(#257de0,#338ced);--ma200:light-dark(#b8860b,#d9a521);--mstr:light-dark(#d9480f,#ff7a3d);--ibit:light-dark(#6741d9,#9d7bff);--real:light-dark(#0f7a55,#3cc18f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
@@ -32,6 +32,10 @@ p.lead{font-size:17px;max-width:70ch;margin:8px 0 0}
 @media(prefers-reduced-motion:reduce){.needle{transition:none}}
 .gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:8px 40px}
 .gauges .gh{margin:26px 0 0}.gauges .readout{margin-top:8px}
+.plan{background:var(--card);border-radius:10px;padding:14px 16px;margin-top:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px 32px}
+.plan .x{font-size:40px;font-weight:500;line-height:1.1;font-variant-numeric:tabular-nums}
+.plan h3{font-size:15px;margin:0;font-weight:500}.plan p{margin:2px 0 0;font-size:13px;color:var(--mute)}
+.plan ol{margin:6px 0 0;padding-left:20px}.plan li{margin:2px 0}.plan li b{font-variant-numeric:tabular-nums}
 .blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin-top:18px}
 .blk{background:var(--card);border-radius:10px;padding:14px 16px}
 .blk h3{font-size:15px;margin:0;font-weight:500}.blk .n{font-size:30px;font-weight:500;font-variant-numeric:tabular-nums}
@@ -104,16 +108,27 @@ a{color:inherit}
 <p class="note" id="ocoverage"></p>
 </section>
 </div>
+<div class="plan" id="plan"></div>
 <div class="blocks" id="blocks"></div>
+
+<h2>Historique des jauges</h2>
+<p class="note" id="histnote"></p>
+<div class="chart">
+  <div class="legend"><span><i style="background:var(--ink)"></i>Tendance du marché</span><span><i style="background:var(--acc)"></i>Opportunité d'achat</span></div>
+  <svg id="hsvg" role="img" aria-label="Historique des jauges Tendance et Opportunité"></svg>
+  <div class="tip" id="htip"></div>
+</div>
 
 <h2>Prix et moyennes mobiles</h2>
 <p class="note">Clôture journalière, 365 derniers jours. Survole ou touche le graphique pour lire les valeurs.</p>
 <p class="note" id="cross"></p>
 <div class="chart" id="pchart">
-  <div class="legend"><span><i style="background:var(--ink)"></i>Prix</span><span><i style="background:var(--ma50)"></i>MM 50 j</span><span><i style="background:var(--ma200)"></i>MM 200 j</span></div>
+  <div class="legend"><span><i style="background:var(--ink)"></i>Prix</span><span><i style="background:var(--ma50)"></i>MM 50 j</span><span><i style="background:var(--ma200)"></i>MM 200 j</span><span><i style="background:var(--real)"></i>Prix réalisé</span><span><i style="background:var(--mstr)"></i>Prix moyen Strategy</span><span><i style="background:var(--ibit)"></i>Prix moyen IBIT</span></div>
   <svg id="psvg" role="img" aria-label="Prix du bitcoin et moyennes mobiles 50 et 200 jours"></svg>
   <div class="tip" id="ptip"></div>
 </div>
+
+<details><summary>Niveaux de prix clés</summary><div class="scroll" id="levels"></div></details>
 
 <h2>Indicateurs du score</h2>
 <div id="inds"></div>

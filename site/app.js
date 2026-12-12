@@ -1,10 +1,12 @@
-import { BLOCKS, DEFAULTS, evaluate, dcaReading, money } from './score.js';
+import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orderLevels } from './score.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fr = (x, d = 0) => Number(x).toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
 const sig = (s, opp) => (s === 1 ? ['s1', opp ? 'Favorable' : 'Haussier'] : s === -1 ? ['s-1', opp ? 'Défavorable' : 'Baissier'] : s === 0 ? ['s0', 'Neutre'] : ['sx', 'Sans donnée']);
 const signed = (x) => (x == null ? '–' : (x > 0 ? '+' : '') + x);
+const signedTxt = signed;
+let backtest = null;
 const KEY = 'tendance-btc-reglages';
 
 let data = null;
@@ -61,6 +63,8 @@ function render() {
   }).join('')}</div>`).join('');
   if (data.dvol?.value != null) $('inds').insertAdjacentHTML('beforeend', `<p class="note">Volatilité implicite Deribit (DVOL) : ${fr(data.dvol.value, 1)}, affichée seulement (Deribit n'est pas agréé MiCA).</p>`);
 
+  renderPlan(ev);
+  renderHistory();
   renderEtf(ev);
   renderSettings(ev);
   $('sources').innerHTML = `<table><tr><th>Source</th><th>État</th></tr>${[
@@ -72,6 +76,36 @@ function render() {
   ].map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>`;
   drawPrice();
   renderHolders();
+}
+
+// Aide au DCA : multiplicateur de la semaine et trois niveaux d'ordres limites
+function renderPlan(ev) {
+  const plan = dcaPlan(ev, cfg), orders = orderLevels(data), p = data.price?.last;
+  $('plan').innerHTML = !plan ? '' : `<div><h3>DCA de la semaine</h3><div class="x">×${fr(plan.x, plan.x % 1 ? 2 : 0).replace(/0$/, '')}</div>
+    <p>ton montant habituel : ${esc(plan.why)} (opportunité ${signedTxt(ev.opp)}).</p>
+    <p>Règle : ×2 à partir de +80, ×1,5 à partir de +50, ×1 entre −50 et +50, ×0,75 jusqu'à −80, ×0,5 en dessous.</p></div>
+    <div><h3>Ordres d'achat limites étagés</h3><ol>${orders.map((o) => `<li><b>${fr(o.v)} $</b> (${fr(o.pct, 1)} %) · ${esc(o.name)}</li>`).join('')}</ol>
+    <p>Supports sous le prix actuel (${p ? fr(p) : '–'} $). Par exemple : un tiers de ton budget d'ordres sur chaque niveau.</p></div>`;
+  const { levels } = keyLevels(data);
+  $('levels').innerHTML = `<table><tr><th>Niveau</th><th>Prix</th><th>Écart</th><th>Ce que c'est</th></tr>${levels.map((l) => `<tr><td>${esc(l.name)}</td><td>${fr(l.v)} $</td><td>${p ? (l.v > p ? '+' : '') + fr((l.v / p - 1) * 100, 1) + ' %' : '–'}</td><td>${esc(l.about)}</td></tr>`).join('')}</table>
+    <p class="note">Au-dessus du prix : résistances (beaucoup d'acteurs y retrouveraient leur mise). En dessous : supports.</p>`;
+}
+
+// Historique des deux jauges : passé recalculé par le backtest, puis valeurs relevées par le job
+function renderHistory() {
+  const live = data.scoreHistory || [], liveO = data.oppHistory || [];
+  const first = live[0]?.[0] || '9999';
+  const past = (backtest?.serie || []).filter((x) => x[0] < first);
+  // Moyenne glissante sur 7 jours : lisse le bruit quotidien (Fear & Greed surtout)
+  const smooth = (s) => s.filter((x) => x[1] != null).map((x, i, a) => { const w = a.slice(Math.max(0, i - 6), i + 1); return [x[0], Math.round(w.reduce((t, y) => t + y[1], 0) / w.length)]; });
+  const dir = smooth([...past.map((x) => [x[0], x[1]]), ...live]), opp = smooth([...past.map((x) => [x[0], x[2]]), ...liveO]);
+  $('histnote').textContent = past.length
+    ? `Avant le ${new Date(first + 'T12:00').toLocaleDateString('fr-FR')} : jauges recalculées par le test sur le passé, avec les seuls indicateurs dont l'historique est gratuit (sans ETF, funding, open interest ni dominance). Ensuite : valeurs relevées chaque jour. Courbes lissées sur 7 jours.`
+    : "Valeurs relevées chaque jour depuis la mise en ligne. Le passé recalculé s'affichera après le premier test sur le passé.";
+  lineChart('hsvg', 'htip', [
+    { name: 'Tendance', color: 'var(--ink)', pts: dir },
+    { name: 'Opportunité', color: 'var(--acc)', pts: opp },
+  ], (v) => (v > 0 ? '+' : '') + fr(v), Date.now() - 3 * 365 * 864e5, { lo: -100, hi: 100, grid: 50 });
 }
 
 function renderEtf(ev) {
@@ -105,9 +139,13 @@ function drawPrice() {
   if (all.length < 2) { svg.innerHTML = ''; return; }
   const ma = (n) => all.map((_, i) => (i + 1 >= n ? all.slice(i + 1 - n, i + 1).reduce((a, x) => a + x[1], 0) / n : null));
   const m50 = ma(50), m200 = ma(200), k = Math.max(0, all.length - 365);
-  const pts = all.slice(k).map((x, i) => ({ d: x[0], p: x[1], a: m50[k + i], b: m200[k + i] }));
+  // Niveaux clés : prix réalisé (prix / MVRV), prix moyens de Strategy et d'IBIT (dernier connu à chaque date)
+  const mv = new Map(data.mvrv?.series || []);
+  const stepAt = (s, idx) => { let j = -1; return (dt) => { if (!s) return null; while (j + 1 < s.length && s[j + 1][0] <= dt) j++; return j >= 0 ? s[j][idx] : null; }; };
+  const mstrAt = stepAt(data.holders?.mstr?.series, 2), ibitAt = stepAt(data.holders?.ibit?.series?.filter((x) => x[2]), 2);
+  const pts = all.slice(k).map((x, i) => ({ d: x[0], p: x[1], a: m50[k + i], b: m200[k + i], r: mv.get(x[0]) ? x[1] / mv.get(x[0]) : null, s: mstrAt(x[0]), i: ibitAt(x[0]) }));
   const W = svg.clientWidth || 600, H = 300, L = 8, R = 62, T = 10, B = 24;
-  const vals = pts.flatMap((x) => [x.p, x.a, x.b]).filter((v) => v != null);
+  const vals = pts.flatMap((x) => [x.p, x.a, x.b, x.r, x.s, x.i]).filter((v) => v != null);
   let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
   const X = (i) => L + (i / (pts.length - 1)) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const path = (key) => pts.map((x, i) => (x[key] == null ? null : `${X(i).toFixed(1)},${Y(x[key]).toFixed(1)}`)).filter(Boolean).map((s, i) => (i ? 'L' : 'M') + s).join('');
@@ -121,7 +159,7 @@ function drawPrice() {
   $('cross').textContent = cross ? `Dernier croisement : ${cross.gold ? 'golden cross (MM50 passe au-dessus de la MM200)' : 'death cross (MM50 passe sous la MM200)'} le ${new Date(cross.d + 'T12:00').toLocaleDateString('fr-FR')}.` : (m200.at(-1) ? `Pas de croisement MM50 / MM200 sur la période : MM50 ${m50.at(-1) > m200.at(-1) ? 'au-dessus' : 'en dessous'} de la MM200.` : '');
   if (cross && cross.i >= 0) grid += `<line x1="${X(cross.i)}" x2="${X(cross.i)}" y1="${T}" y2="${H - B}" stroke="var(--acc)" stroke-width="1.5"/><text x="${X(cross.i) + 4}" y="${T + 12}" font-size="12" fill="var(--acc)">${cross.gold ? 'golden cross' : 'death cross'}</text>`;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.innerHTML = `${grid}<path d="${path('b')}" fill="none" stroke="var(--ma200)" stroke-width="2"/><path d="${path('a')}" fill="none" stroke="var(--ma50)" stroke-width="2"/><path d="${path('p')}" fill="none" stroke="var(--ink)" stroke-width="2"/><line id="xh" y1="${T}" y2="${H - B}" stroke="var(--mute)" stroke-dasharray="3 3" visibility="hidden"/><circle id="xd" r="4" fill="var(--acc)" stroke="var(--card)" stroke-width="2" visibility="hidden"/><rect x="0" y="0" width="${W}" height="${H}" fill="transparent" id="hit"/>`;
+  svg.innerHTML = `${grid}<path d="${path('b')}" fill="none" stroke="var(--ma200)" stroke-width="2"/><path d="${path('a')}" fill="none" stroke="var(--ma50)" stroke-width="2"/><path d="${path('r')}" fill="none" stroke="var(--real)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${path('s')}" fill="none" stroke="var(--mstr)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${path('i')}" fill="none" stroke="var(--ibit)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${path('p')}" fill="none" stroke="var(--ink)" stroke-width="2"/><line id="xh" y1="${T}" y2="${H - B}" stroke="var(--mute)" stroke-dasharray="3 3" visibility="hidden"/><circle id="xd" r="4" fill="var(--acc)" stroke="var(--card)" stroke-width="2" visibility="hidden"/><rect x="0" y="0" width="${W}" height="${H}" fill="transparent" id="hit"/>`;
   const move = (ev) => {
     const r = svg.getBoundingClientRect(), x = ((ev.touches?.[0] || ev).clientX - r.left) * (W / r.width);
     const i = Math.max(0, Math.min(pts.length - 1, Math.round(((x - L) / (W - L - R)) * (pts.length - 1)))), q = pts[i];
@@ -129,7 +167,7 @@ function drawPrice() {
     svg.querySelector('#xh').setAttribute('x1', X(i)); svg.querySelector('#xh').setAttribute('x2', X(i));
     svg.querySelector('#xd').setAttribute('cx', X(i)); svg.querySelector('#xd').setAttribute('cy', Y(q.p));
     tip.style.display = 'block';
-    tip.textContent = `${new Date(q.d + 'T12:00').toLocaleDateString('fr-FR')} · ${fr(q.p)} $ · MM50 ${q.a ? fr(q.a) : '–'} · MM200 ${q.b ? fr(q.b) : '–'}`;
+    tip.textContent = `${new Date(q.d + 'T12:00').toLocaleDateString('fr-FR')} · ${fr(q.p)} $ · MM50 ${q.a ? fr(q.a) : '–'} · MM200 ${q.b ? fr(q.b) : '–'}${q.r ? ` · réalisé ${fr(q.r)}` : ''}${q.s ? ` · Strategy ${fr(q.s)}` : ''}${q.i ? ` · IBIT ${fr(q.i)}` : ''}`;
     const px = (X(i) / W) * r.width; tip.style.left = `${Math.min(Math.max(8, px - tip.offsetWidth / 2), r.width - tip.offsetWidth)}px`; tip.style.top = '36px';
   };
   const hit = svg.querySelector('#hit');
@@ -137,7 +175,7 @@ function drawPrice() {
   hit.addEventListener('pointerleave', () => { tip.style.display = 'none'; for (const id of ['xh', 'xd']) svg.querySelector('#' + id).setAttribute('visibility', 'hidden'); });
 }
 // Graphique générique : plusieurs séries [[date, valeur]] sur un axe de dates commun
-function lineChart(svgId, tipId, lines, fmtY, from) {
+function lineChart(svgId, tipId, lines, fmtY, from, fixed) {
   const svg = $(svgId), tip = $(tipId);
   const t = (dt) => Date.parse(dt + 'T12:00Z');
   lines = lines.map((l) => ({ ...l, pts: (l.pts || []).filter((p) => p[1] != null && t(p[0]) >= from) })).filter((l) => l.pts.length);
@@ -146,10 +184,11 @@ function lineChart(svgId, tipId, lines, fmtY, from) {
   const t0 = Math.min(...lines.flatMap((l) => l.pts.map((p) => t(p[0])))), t1 = Math.max(...lines.flatMap((l) => l.pts.map((p) => t(p[0]))));
   const vals = lines.flatMap((l) => l.pts.map((p) => p[1]));
   let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || hi * 0.05 || 1; lo -= pad; hi += pad;
+  if (fixed) { lo = fixed.lo; hi = fixed.hi; }
   const X = (ms) => L + (t1 > t0 ? (ms - t0) / (t1 - t0) : 0.5) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const step = 10 ** Math.floor(Math.log10((hi - lo) / 4)); const g = Math.ceil((hi - lo) / 4 / step) * step;
+  const step = 10 ** Math.floor(Math.log10((hi - lo) / 4)); const g = fixed?.grid || Math.ceil((hi - lo) / 4 / step) * step;
   let out = '';
-  for (let v = Math.ceil(lo / g) * g; v < hi; v += g) out += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${W - R + 6}" y="${Y(v) + 4}" font-size="12" fill="var(--mute)">${fmtY(v)}</text>`;
+  for (let v = Math.ceil(lo / g) * g; v <= hi; v += g) out += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${W - R + 6}" y="${Y(v) + 4}" font-size="12" fill="var(--mute)">${fmtY(v)}</text>`;
   for (let m = new Date(t0); m.getTime() <= t1; m.setUTCMonth(m.getUTCMonth() + 1, 1)) {
     if (m.getTime() < t0 || (t1 - t0 > 200 * 864e5 && m.getUTCMonth() % 3)) continue;
     out += `<text x="${X(m.getTime())}" y="${H - 6}" font-size="12" fill="var(--mute)" text-anchor="middle">${m.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' })}</text>`;
@@ -214,7 +253,7 @@ function renderHolders() {
   $('holdersnote').textContent = "Strategy : historique complet de ses achats. IBIT : nombre de BTC relevé chaque jour sur le site d'iShares (l'historique se construit depuis la mise en ligne) ; prix moyen estimé avec les flux nets cumulés publiés par SoSoValue. Une baisse rapide des BTC détenus signale des ventes ou des retraits massifs.";
 }
 
-const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); }); ro.observe($('psvg'));
+const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); renderHistory(); }); ro.observe($('psvg'));
 
 (async () => {
   if (window.SAMPLE_DATA) {
@@ -224,6 +263,7 @@ const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHold
   } else {
     try { data = await fetch('data.json', { cache: 'no-store' }).then((r) => r.json()); }
     catch (e) { $('title').textContent = 'Données indisponibles'; $('meta').textContent = 'data.json introuvable : le job de mise à jour a-t-il tourné ?'; return; }
+    backtest = await fetch('backtest.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     render();
     await addBinance(data);
   }

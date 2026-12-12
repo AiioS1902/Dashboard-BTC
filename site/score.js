@@ -17,6 +17,8 @@ export const BLOCKS = [
 export const DEFAULTS = {
   bullAt: 30, bearAt: -30,
   oppHigh: 50, oppLow: -50,
+  // Aide au DCA : multiplicateur du montant habituel selon la jauge Opportunité (premier seuil atteint)
+  dca: [{ min: 80, x: 2 }, { min: 50, x: 1.5 }, { min: -50, x: 1 }, { min: -80, x: 0.75 }, { min: -101, x: 0.5 }],
   ind: {
     ma:        { w: 20 },
     momentum:  { w: 15, move: 10 },
@@ -200,4 +202,55 @@ export function dcaReading(ev) {
   if (up) return 'Tendance haussière, valorisation moyenne : DCA normal.';
   if (down) return 'Tendance baissière, valorisation moyenne : DCA normal, ordres spot plus bas.';
   return 'Signaux mitigés : DCA normal.';
+}
+
+
+// Multiplicateur du DCA de la semaine, d'après la jauge Opportunité
+export function dcaPlan(ev, cfg = DEFAULTS) {
+  if (ev.opp == null) return null;
+  const rules = cfg.dca || DEFAULTS.dca;
+  const r = rules.find((x) => ev.opp >= x.min) || rules.at(-1);
+  const why = r.x > 1 ? "opportunité d'achat élevée : renforcer" : r.x < 1 ? 'marché cher : alléger' : 'conditions moyennes : montant habituel';
+  return { x: r.x, why };
+}
+
+// Niveaux de prix clés : supports naturels sous lesquels beaucoup d'acteurs sont en perte ou ont acheté
+export function keyLevels(d) {
+  const c = (d.price?.closes || []).map((x) => x[1]);
+  const p = d.price?.last ?? c.at(-1);
+  if (!p) return { price: null, levels: [] };
+  const out = [];
+  const add = (name, v, about) => { if (v && isFinite(v)) out.push({ name, v: Math.round(v), about }); };
+  if (d.mvrv?.value) add('Prix réalisé', p / d.mvrv.value, "Prix moyen d'achat de tous les bitcoins en circulation (prix / MVRV)");
+  add('MM200', sma(c, 200), 'Moyenne des 200 derniers jours');
+  add('MM50', sma(c, 50), 'Moyenne des 50 derniers jours');
+  add('Prix moyen Strategy', d.holders?.mstr?.series?.at(-1)?.[2], 'Coût moyen des BTC de Strategy');
+  add('Prix moyen IBIT', d.holders?.ibit?.series?.filter((x) => x[2]).at(-1)?.[2], "Coût moyen estimé des investisseurs de l'ETF IBIT");
+  const low = (n) => (c.length ? Math.min(...c.slice(-n)) : null);
+  add('Plus bas 30 j', low(30), 'Clôture la plus basse du mois');
+  add('Plus bas 90 j', low(90), 'Clôture la plus basse sur 3 mois');
+  add('Plus bas 1 an', low(365), "Clôture la plus basse sur un an");
+  // Niveaux quasi identiques (ex. plus bas 30 j = plus bas 1 an) : regroupés
+  const merged = [];
+  for (const l of out.sort((a, b) => b.v - a.v)) {
+    const m = merged.find((q) => Math.abs(q.v / l.v - 1) < 0.005);
+    if (m) m.name += ' = ' + l.name; else merged.push({ ...l });
+  }
+  return { price: p, levels: merged };
+}
+
+// Trois niveaux pour des ordres d'achat limites étagés sous le prix : supports entre -2 % et -30 %,
+// espacés d'au moins 3 %, complétés par -5 / -10 / -15 % si besoin
+export function orderLevels(d) {
+  const { price: p, levels } = keyLevels(d);
+  if (!p) return [];
+  const below = levels.filter((l) => l.v < p * 0.98 && l.v > p * 0.7).map((l) => ({ ...l, pct: (l.v / p - 1) * 100 }));
+  const pick = [];
+  for (const l of below) if (pick.length < 3 && pick.every((q) => Math.abs(q.v / l.v - 1) >= 0.03)) pick.push(l);
+  for (const k of [5, 10, 15]) {
+    if (pick.length >= 3) break;
+    const v = Math.round(p * (1 - k / 100));
+    if (pick.every((q) => Math.abs(q.v / v - 1) >= 0.03)) pick.push({ name: 'palier fixe', v, pct: -k, about: 'Palier fixe sous le prix actuel' });
+  }
+  return pick.sort((a, b) => b.v - a.v);
 }

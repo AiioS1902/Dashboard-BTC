@@ -249,6 +249,7 @@ d.score = { total: ev.total, label: ev.label, opp: ev.opp, oppLabel: ev.oppLabel
 hist.score = [...(hist.score || []).filter((x) => x[0] !== today), [today, ev.total]].slice(-400);
 hist.opp = [...(hist.opp || []).filter((x) => x[0] !== today), [today, ev.opp]].slice(-400);
 d.scoreHistory = hist.score;
+d.oppHistory = hist.opp;
 d.errors = errors;
 
 await writeFile(OUT, JSON.stringify(d));
