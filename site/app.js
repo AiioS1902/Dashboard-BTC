@@ -3,7 +3,8 @@ import { BLOCKS, DEFAULTS, evaluate, dcaReading, money } from './score.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fr = (x, d = 0) => Number(x).toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
-const sig = (s) => (s === 1 ? ['s1', 'Haussier'] : s === -1 ? ['s-1', 'Baissier'] : s === 0 ? ['s0', 'Neutre'] : ['sx', 'Sans donnée']);
+const sig = (s, opp) => (s === 1 ? ['s1', opp ? 'Favorable' : 'Haussier'] : s === -1 ? ['s-1', opp ? 'Défavorable' : 'Baissier'] : s === 0 ? ['s0', 'Neutre'] : ['sx', 'Sans donnée']);
+const signed = (x) => (x == null ? '–' : (x > 0 ? '+' : '') + x);
 const KEY = 'tendance-btc-reglages';
 
 let data = null;
@@ -35,22 +36,26 @@ function render() {
   const ev = evaluate(data, cfg);
   const upd = new Date(data.updated);
   $('meta').textContent = `${data.price?.last ? fr(data.price.last) + ' $ · ' : ''}mis à jour le ${upd.toLocaleDateString('fr-FR')} à ${upd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
-  const val = ev.blocks.find((b) => b.id === 'value')?.score;
-  const valTxt = val == null ? '' : val >= 50 ? ', valorisation basse' : val <= -50 ? ', valorisation élevée' : ', valorisation moyenne';
-  $('title').textContent = `Tendance ${ev.label.toLowerCase()}${valTxt}`;
+  const oppHigh = cfg.oppHigh ?? DEFAULTS.oppHigh, oppLow = cfg.oppLow ?? DEFAULTS.oppLow;
+  $('title').textContent = `Tendance ${ev.label.toLowerCase()}, opportunité d'achat ${ev.oppLabel.toLowerCase()}`;
   $('dca').textContent = dcaReading(ev);
-  $('score').textContent = ev.total == null ? '–' : (ev.total > 0 ? '+' : '') + ev.total;
+  $('score').textContent = signed(ev.total);
   $('label').textContent = ev.label;
   $('label').className = sig(ev.total > cfg.bullAt ? 1 : ev.total < cfg.bearAt ? -1 : 0)[0];
   $('needle').style.left = `${((ev.total ?? 0) + 100) / 2}%`;
   $('coverage').textContent = `${ev.used} indicateurs sur ${ev.weighted} ont répondu ; le score se recalcule sur ceux disponibles. Au-dessus de +${cfg.bullAt} haussier, sous ${cfg.bearAt} baissier.`;
+  $('oscore').textContent = signed(ev.opp);
+  $('olabel').textContent = ev.oppLabel;
+  $('olabel').className = sig(ev.opp >= oppHigh ? 1 : ev.opp <= oppLow ? -1 : 0)[0];
+  $('oneedle').style.left = `${((ev.opp ?? 0) + 100) / 2}%`;
+  $('ocoverage').textContent = `${ev.oppCount.used} indicateurs sur ${ev.oppCount.weighted} ont répondu. À partir de +${oppHigh} opportunité forte, à ${oppLow} ou moins faible (marché cher).`;
   const wBlock = (id) => ev.rows.filter((r) => r.block === id).reduce((a, r) => a + r.w, 0);
   $('blocks').innerHTML = ev.blocks.filter((b) => b.id !== 'context').map((b) => `<div class="blk"><h3>${esc(b.name)} · poids ${wBlock(b.id)}</h3>
     <div class="n">${b.score == null ? '–' : (b.score > 0 ? '+' : '') + b.score}</div>
     <div class="bar"><b></b><i style="left:calc(${((b.score ?? 0) + 100) / 2}% - 1px)"></i></div><p>${esc(b.dca)}</p></div>`).join('');
 
   $('inds').innerHTML = BLOCKS.map((b) => `<h3 style="margin:22px 0 0;font-size:17px">${esc(b.name)}</h3><div class="grid">${ev.rows.filter((r) => r.block === b.id).map((r) => {
-    const [cls, txt] = sig(r.s);
+    const [cls, txt] = sig(r.s, b.gauge === 'opp');
     return `<div class="ind"><div class="top"><h4>${esc(r.name)}</h4><span class="chip ${cls}">${txt}</span></div>
       <div class="v">${esc(r.v)}</div><p>${esc(r.about || '')}</p><p>${esc(r.why)}</p>${r.alert ? `<p class="alert">${esc(r.alert)}</p>` : ''}<p>Poids ${r.w}</p></div>`;
   }).join('')}</div>`).join('');

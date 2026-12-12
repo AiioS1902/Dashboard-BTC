@@ -30,6 +30,8 @@ p.lead{font-size:17px;max-width:70ch;margin:8px 0 0}
 .ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}
 .needle{position:absolute;top:6px;width:4px;height:42px;background:var(--acc);border-radius:2px;transform:translateX(-2px);transition:left .6s}
 @media(prefers-reduced-motion:reduce){.needle{transition:none}}
+.gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:8px 40px}
+.gauges .gh{margin:26px 0 0}.gauges .readout{margin-top:8px}
 .blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin-top:18px}
 .blk{background:var(--card);border-radius:10px;padding:14px 16px}
 .blk h3{font-size:15px;margin:0;font-weight:500}.blk .n{font-size:30px;font-weight:500;font-variant-numeric:tabular-nums}
@@ -78,6 +80,10 @@ a{color:inherit}
 <p class="lead" id="dca"></p>
 <p class="note">Lecture automatique des indicateurs, pas un conseil financier.</p>
 
+<div class="gauges">
+<section>
+<h2 class="gh">Tendance du marché</h2>
+<p class="note">Le marché monte ou baisse : moyennes mobiles, variation du prix, ETF, open interest, macro.</p>
 <div class="readout"><strong id="score">–</strong><em id="label"></em></div>
 <div class="scale" aria-hidden="true">
   <div class="track"><i style="flex:70;background:var(--bear)"></i><i style="flex:60;background:var(--neu);opacity:.45"></i><i style="flex:70;background:var(--bull)"></i></div>
@@ -85,6 +91,19 @@ a{color:inherit}
   <div class="ticks"><span style="left:0">−100</span><span style="left:35%">−30</span><span style="left:50%">0</span><span style="left:65%">+30</span><span style="left:100%">+100</span></div>
 </div>
 <p class="note" id="coverage"></p>
+</section>
+<section>
+<h2 class="gh">Opportunité d'achat (DCA)</h2>
+<p class="note">Le prix est-il bon marché et la foule a-t-elle peur : MVRV, Fear &amp; Greed, funding.</p>
+<div class="readout"><strong id="oscore">–</strong><em id="olabel"></em></div>
+<div class="scale" aria-hidden="true">
+  <div class="track"><i style="flex:50;background:var(--bear)"></i><i style="flex:100;background:var(--neu);opacity:.45"></i><i style="flex:50;background:var(--bull)"></i></div>
+  <div class="needle" id="oneedle" style="left:50%"></div>
+  <div class="ticks"><span style="left:0">−100</span><span style="left:25%">−50</span><span style="left:50%">0</span><span style="left:75%">+50</span><span style="left:100%">+100</span></div>
+</div>
+<p class="note" id="ocoverage"></p>
+</section>
+</div>
 <div class="blocks" id="blocks"></div>
 
 <h2>Prix et moyennes mobiles</h2>
