@@ -1,7 +1,7 @@
 // Job planifié (GitHub Actions) : lit les API gratuites et écrit site/data.json.
 // Node 20+, sans dépendance. Usage : node scripts/fetch-data.mjs
 import { readFile, writeFile } from 'node:fs/promises';
-import { evaluate } from '../site/score.js';
+import { evaluate, predict } from '../site/score.js';
 
 const OUT = new URL('../site/data.json', import.meta.url);
 const HIST = new URL('../site/history.json', import.meta.url);
@@ -250,6 +250,14 @@ hist.score = [...(hist.score || []).filter((x) => x[0] !== today), [today, ev.to
 hist.opp = [...(hist.opp || []).filter((x) => x[0] !== today), [today, ev.opp]].slice(-400);
 d.scoreHistory = hist.score;
 d.oppHistory = hist.opp;
+// Prévision à 90 j avec le dernier modèle entraîné (site/model.json)
+const model = await readFile(new URL('../site/model.json', import.meta.url), 'utf8').then(JSON.parse).catch(() => null);
+const pr = predict(d, model);
+if (pr) {
+  d.pred = { p: Math.round(pr.p * 100), horizon: model.horizon };
+  hist.pred = [...(hist.pred || []).filter((x) => x[0] !== today), [today, d.pred.p]].slice(-400);
+  d.predHistory = hist.pred;
+}
 d.errors = errors;
 
 await writeFile(OUT, JSON.stringify(d));

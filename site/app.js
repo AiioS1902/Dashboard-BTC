@@ -1,4 +1,4 @@
-import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orderLevels } from './score.js';
+import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orderLevels, predict } from './score.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -6,7 +6,7 @@ const fr = (x, d = 0) => Number(x).toLocaleString('fr-FR', { maximumFractionDigi
 const sig = (s, opp) => (s === 1 ? ['s1', opp ? 'Favorable' : 'Haussier'] : s === -1 ? ['s-1', opp ? 'Défavorable' : 'Baissier'] : s === 0 ? ['s0', 'Neutre'] : ['sx', 'Sans donnée']);
 const signed = (x) => (x == null ? '–' : (x > 0 ? '+' : '') + x);
 const signedTxt = signed;
-let backtest = null;
+let backtest = null, model = null;
 const KEY = 'tendance-btc-reglages';
 
 let data = null;
@@ -64,6 +64,7 @@ function render() {
   if (data.dvol?.value != null) $('inds').insertAdjacentHTML('beforeend', `<p class="note">Volatilité implicite Deribit (DVOL) : ${fr(data.dvol.value, 1)}, affichée seulement (Deribit n'est pas agréé MiCA).</p>`);
 
   renderPlan(ev);
+  renderPrediction();
   renderHistory();
   renderEtf(ev);
   renderSettings(ev);
@@ -89,6 +90,25 @@ function renderPlan(ev) {
   const { levels } = keyLevels(data);
   $('levels').innerHTML = `<table><tr><th>Niveau</th><th>Prix</th><th>Écart</th><th>Ce que c'est</th></tr>${levels.map((l) => `<tr><td>${esc(l.name)}</td><td>${fr(l.v)} $</td><td>${p ? (l.v > p ? '+' : '') + fr((l.v / p - 1) * 100, 1) + ' %' : '–'}</td><td>${esc(l.about)}</td></tr>`).join('')}</table>
     <p class="note">Au-dessus du prix : résistances (beaucoup d'acteurs y retrouveraient leur mise). En dessous : supports.</p>`;
+}
+
+// Jauge de prévision : modèle entraîné par le job (model.json), appliqué aux données du jour
+function renderPrediction() {
+  const pr = predict(data, model);
+  if (!pr) { $('pscore').textContent = '–'; $('plabel').textContent = ''; $('pcoverage').textContent = "Le modèle n'a pas encore été entraîné : il le sera au prochain passage du job."; return; }
+  const pc = Math.round(pr.p * 100);
+  $('pscore').textContent = `${pc} %`;
+  $('plabel').textContent = pc >= 60 ? 'Plutôt haussière' : pc <= 40 ? 'Plutôt baissière' : 'Incertaine';
+  $('plabel').className = sig(pc >= 60 ? 1 : pc <= 40 ? -1 : 0)[0];
+  $('pneedle').style.left = `${pc}%`;
+  const v = model.validation?.global;
+  $('pcoverage').textContent = v ? `Testée sans tricher sur ${model.validation.periode} (chaque année prédite avec un modèle qui ne la connaissait pas) : bonne direction ${fr(v.bonneDirection, 1)} % du temps, contre ${fr(v.toujoursHausse, 1)} % en pariant toujours sur la hausse.` : '';
+  const levels = (v?.parNiveau || []).map((b) => `<tr><td>${esc(b.name)}</td><td>${fr(b.jours)}</td><td>${b.hausseObservee == null ? '–' : fr(b.hausseObservee, 0) + ' %'}</td><td>${b.rendementMoyen == null ? '–' : (b.rendementMoyen > 0 ? '+' : '') + fr(b.rendementMoyen, 1) + ' %'}</td></tr>`).join('');
+  $('pwhy').innerHTML = `<p class="note">Ce qui pèse le plus aujourd'hui (vers la hausse ▲ ou la baisse ▼) :</p>
+    <ul>${pr.parts.slice(0, 5).map((x) => `<li>${x.ctb >= 0 ? '▲' : '▼'} ${esc(x.name)}${x.missing ? ' (donnée absente)' : ''}</li>`).join('')}</ul>
+    <p class="note">Ce qui s'est passé ensuite, selon le niveau de la prévision (test ${esc(model.validation?.periode || '')}) :</p>
+    <div class="scroll"><table><tr><th>Prévision</th><th>Jours</th><th>Hausse à 90 j</th><th>Rendement moyen à 90 j</th></tr>${levels}</table></div>
+    <p class="note">AUC ${v?.auc ?? '–'} (0,5 = hasard, 1 = parfait). Le passé ne garantit pas l'avenir : à utiliser comme un indice parmi d'autres.</p>`;
 }
 
 // Historique des deux jauges : passé recalculé par le backtest, puis valeurs relevées par le job
@@ -263,7 +283,7 @@ const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHold
   } else {
     try { data = await fetch('data.json', { cache: 'no-store' }).then((r) => r.json()); }
     catch (e) { $('title').textContent = 'Données indisponibles'; $('meta').textContent = 'data.json introuvable : le job de mise à jour a-t-il tourné ?'; return; }
-    backtest = await fetch('backtest.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    [backtest, model] = await Promise.all(['backtest.json', 'model.json'].map((f) => fetch(f, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
     render();
     await addBinance(data);
   }

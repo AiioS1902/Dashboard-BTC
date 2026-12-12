@@ -6,6 +6,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { evaluate, DEFAULTS, BLOCKS } from '../site/score.js';
+import { loadHistory, day } from './history.mjs';
 
 const OUT = new URL('../site/backtest.json', import.meta.url);
 // Avec --si-perime : ne relance que si le dernier test a plus de 6 jours ou si les règles (score.js) ont changé
@@ -14,59 +15,20 @@ if (process.argv.includes('--si-perime')) {
   const old = await readFile(OUT, 'utf8').then(JSON.parse).catch(() => null);
   if (old && old.scoreHash === scoreHash && Date.now() - Date.parse(old.updated) < 6 * 864e5) { console.log('Backtest à jour'); process.exit(0); }
 }
-const UA = { 'User-Agent': 'dashboard-btc/1.0 (personal, non-commercial)' };
-const day = (t) => new Date(t).toISOString().slice(0, 10);
 const START = '2018-02-01';
 const SPLIT = '2023-01-01'; // poids réglés sur 2018-2022, vérifiés sur 2023-aujourd'hui
 
-async function get(url, text) {
-  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60000) });
-  if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`);
-  return text ? r.text() : r.json();
-}
-const fredCsv = async (id, lagDays = 0) => {
-  const txt = await get(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=2017-01-01`, true);
-  return txt.trim().split('\n').slice(1).map((l) => l.split(','))
-    .filter(([, v]) => v && v !== '.' && !isNaN(+v))
-    .map(([d, v]) => [day(Date.parse(d) + lagDays * 864e5), +v]);
-};
-
-// 1. Historique des données
-let cm = [], url = 'https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=PriceUSD,CapMVRVCur&frequency=1d&start_time=2017-01-01&page_size=10000';
-while (url) { const j = await get(url); cm = cm.concat(j.data); url = j.next_page_url; }
-cm = cm.filter((x) => x.PriceUSD && x.CapMVRVCur).map((x) => ({ d: x.time.slice(0, 10), p: +x.PriceUSD, mvrv: +x.CapMVRVCur }));
-const fngJ = await get('https://api.alternative.me/fng/?limit=0');
-const fng = new Map(fngJ.data.map((x) => [day(+x.timestamp * 1000), +x.value]));
-const dollar = await fredCsv('DTWEXBGS', 3);
-const us10y = await fredCsv('DGS10', 1);
-const m2 = await fredCsv('M2SL', 45); // M2 est publié environ 6 semaines après le mois : décalé pour ne pas « voir le futur »
-const st = await get('https://stablecoins.llama.fi/stablecoincharts/all');
-const stables = st.map((x) => [day(+x.date * 1000), +x.totalCirculatingUSD?.peggedUSD || 0]).filter((x) => x[1] > 0);
-
-// Dernier index d'une série datée <= date (recherche dichotomique)
-const upto = (s, d) => { let lo = 0, hi = s.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (s[m][0] <= d) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
-const win = (s, d, n) => { const k = upto(s, d); return k < 0 ? [] : s.slice(Math.max(0, k - n + 1), k + 1); };
+const { cm, dataAt, fwd } = await loadHistory();
 
 // 2. Signal de chaque indicateur, jour par jour (données coupées à la date du jour : pas d'information future)
-const closes = cm.map((x) => [x.d, x.p]);
 const ids = [];
 const days = [];
 for (let i = 0; i < cm.length; i++) {
   const t = cm[i].d;
   if (t < START) continue;
-  const data = {
-    price: { closes: closes.slice(Math.max(0, i - 399), i + 1), last: cm[i].p },
-    mvrv: { value: cm[i].mvrv },
-    fng: fng.has(t) ? { value: fng.get(t) } : null,
-    dollar: { series: win(dollar, t, 200) },
-    us10y: { series: win(us10y, t, 120) },
-    m2: { series: win(m2, t, 30) },
-    stables: { series: win(stables, t, 120) },
-  };
-  const ev = evaluate(data);
+  const ev = evaluate(dataAt(i));
   if (!ids.length) ids.push(...ev.rows.map((r) => r.id));
-  const f = (n) => (cm[i + n] ? cm[i + n].p / cm[i].p - 1 : null);
-  days.push({ d: t, p: cm[i].p, s: ev.rows.map((r) => r.s), f30: f(30), f90: f(90), f180: f(180), f365: f(365) });
+  days.push({ d: t, p: cm[i].p, s: ev.rows.map((r) => r.s), f30: fwd(i, 30), f90: fwd(i, 90), f180: fwd(i, 180), f365: fwd(i, 365) });
 }
 const blockOf = Object.fromEntries(evaluate({}).rows.map((r) => [r.id, r.block]));
 const gaugeOf = (id) => BLOCKS.find((b) => b.id === blockOf[id])?.gauge;
