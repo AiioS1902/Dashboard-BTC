@@ -67,9 +67,11 @@ function render() {
     ...(data.errors || []).map((e) => [e.source, `Erreur : ${e.message}`]),
     ['Binance Futures', data.binanceStatus || 'non lu'],
     ['Prix', data.price?.source || '–'], ['Flux ETF', data.etf?.source || '–'], ['Open interest', data.oi?.source || '–'],
+    ['Strategy', data.holders?.mstr ? `${data.holders.mstr.source}, relu le ${data.holders.mstr.fetched}` : '–'], ['IBIT', data.holders?.ibit?.source || '–'],
     ['BGeometrics', data.bgeo?.date ? `lu le ${data.bgeo.date} (1 lecture par jour)` : '–'],
   ].map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>`;
   drawPrice();
+  renderHolders();
 }
 
 function renderEtf(ev) {
@@ -134,7 +136,85 @@ function drawPrice() {
   hit.addEventListener('pointermove', move); hit.addEventListener('touchmove', move, { passive: true });
   hit.addEventListener('pointerleave', () => { tip.style.display = 'none'; for (const id of ['xh', 'xd']) svg.querySelector('#' + id).setAttribute('visibility', 'hidden'); });
 }
-const ro = new ResizeObserver(() => data && drawPrice()); ro.observe($('psvg'));
+// Graphique générique : plusieurs séries [[date, valeur]] sur un axe de dates commun
+function lineChart(svgId, tipId, lines, fmtY, from) {
+  const svg = $(svgId), tip = $(tipId);
+  const t = (dt) => Date.parse(dt + 'T12:00Z');
+  lines = lines.map((l) => ({ ...l, pts: (l.pts || []).filter((p) => p[1] != null && t(p[0]) >= from) })).filter((l) => l.pts.length);
+  if (!lines.length) { svg.innerHTML = `<text x="16" y="40" fill="var(--mute)" font-size="14">Pas encore de données</text>`; return; }
+  const W = svg.clientWidth || 600, H = 300, L = 8, R = 70, T = 10, B = 24;
+  const t0 = Math.min(...lines.flatMap((l) => l.pts.map((p) => t(p[0])))), t1 = Math.max(...lines.flatMap((l) => l.pts.map((p) => t(p[0]))));
+  const vals = lines.flatMap((l) => l.pts.map((p) => p[1]));
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || hi * 0.05 || 1; lo -= pad; hi += pad;
+  const X = (ms) => L + (t1 > t0 ? (ms - t0) / (t1 - t0) : 0.5) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const step = 10 ** Math.floor(Math.log10((hi - lo) / 4)); const g = Math.ceil((hi - lo) / 4 / step) * step;
+  let out = '';
+  for (let v = Math.ceil(lo / g) * g; v < hi; v += g) out += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${W - R + 6}" y="${Y(v) + 4}" font-size="12" fill="var(--mute)">${fmtY(v)}</text>`;
+  for (let m = new Date(t0); m.getTime() <= t1; m.setUTCMonth(m.getUTCMonth() + 1, 1)) {
+    if (m.getTime() < t0 || (t1 - t0 > 200 * 864e5 && m.getUTCMonth() % 3)) continue;
+    out += `<text x="${X(m.getTime())}" y="${H - 6}" font-size="12" fill="var(--mute)" text-anchor="middle">${m.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' })}</text>`;
+  }
+  for (const l of lines) {
+    const d = l.pts.map((p, i) => `${i ? 'L' : 'M'}${X(t(p[0])).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+    out += `<path d="${d}" fill="none" stroke="${l.color}" stroke-width="2"${l.dash ? ' stroke-dasharray="6 4"' : ''}/>`;
+    if (l.pts.length === 1) out += `<circle cx="${X(t(l.pts[0][0]))}" cy="${Y(l.pts[0][1])}" r="4" fill="${l.color}"/>`;
+  }
+  out += `<line class="xh" y1="${T}" y2="${H - B}" stroke="var(--mute)" stroke-dasharray="3 3" visibility="hidden"/><rect x="0" y="0" width="${W}" height="${H}" fill="transparent" class="hit"/>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = out;
+  const xh = svg.querySelector('.xh'), hit = svg.querySelector('.hit');
+  const near = (pts, ms) => { let b = null; for (const p of pts) if (t(p[0]) <= ms) b = p; return b; };
+  const move = (ev) => {
+    const r = svg.getBoundingClientRect(), x = ((ev.touches?.[0] || ev).clientX - r.left) * (W / r.width);
+    const ms = t0 + ((x - L) / (W - L - R)) * (t1 - t0);
+    xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('visibility', 'visible');
+    const parts = lines.map((l) => { const p = near(l.pts, ms); return p ? `${l.name} ${fmtY(p[1], true)}` : null; }).filter(Boolean);
+    tip.style.display = 'block';
+    tip.textContent = `${new Date(Math.min(ms, t1)).toLocaleDateString('fr-FR')} · ${parts.join(' · ')}`;
+    const px = (x / W) * r.width; tip.style.left = `${Math.min(Math.max(8, px - tip.offsetWidth / 2), r.width - tip.offsetWidth)}px`; tip.style.top = '36px';
+  };
+  hit.addEventListener('pointermove', move); hit.addEventListener('touchmove', move, { passive: true });
+  hit.addEventListener('pointerleave', () => { tip.style.display = 'none'; xh.setAttribute('visibility', 'hidden'); });
+}
+
+// Strategy et IBIT : avoirs, prix moyen d'achat, tendance sur 30 jours
+function renderHolders() {
+  const h = data.holders || {}, price = data.price?.last;
+  const closes = data.price?.closes || [];
+  const from = Date.now() - 365 * 864e5;
+  const ago = (s, days) => { const lim = Date.parse(s.at(-1)[0]) - days * 864e5; let b = null; for (const p of s) if (Date.parse(p[0]) <= lim) b = p; return b; };
+  const card = (name, x, about) => {
+    const s = x?.series || [];
+    if (!s.length) return `<div class="ind"><div class="top"><h4>${esc(name)}</h4><span class="chip sx">Sans donnée</span></div><div class="v">indisponible</div><p>${esc(about)}</p></div>`;
+    const [dt, btc, cost] = s.at(-1), old = ago(s, 30);
+    const dd = old ? btc - old[1] : null, ddp = old ? (btc / old[1] - 1) * 100 : null;
+    const [cls, txt] = ddp == null ? ['sx', 'Historique en cours'] : ddp > 0.5 ? ['s1', 'Accumule'] : ddp < -2 ? ['s-1', 'Vend fortement'] : ddp < -0.5 ? ['s-1', 'Vend'] : ['s0', 'Stable'];
+    const gap = cost && price ? (price / cost - 1) * 100 : null;
+    return `<div class="ind"><div class="top"><h4>${esc(name)}</h4><span class="chip ${cls}">${txt}</span></div>
+      <div class="v">${fr(btc)} BTC</div><p>${esc(about)}</p>
+      <p>Au ${new Date(dt + 'T12:00').toLocaleDateString('fr-FR')}${dd != null ? ` · ${dd > 0 ? '+' : ''}${fr(dd)} BTC sur 30 j (${ddp > 0 ? '+' : ''}${fr(ddp, 1)} %)` : ''}</p>
+      <p>${cost ? `Prix moyen d'achat ${fr(cost)} $ · prix actuel ${gap >= 0 ? 'au-dessus' : 'en dessous'} de ${fr(Math.abs(gap), 1)} %${gap < 0 ? ' (en perte latente)' : ''}` : "Prix moyen d'achat indisponible (clé SoSoValue nécessaire)"}</p>
+      ${ddp != null && ddp < -2 ? `<p class="alert">Vente importante : ${fr(dd)} BTC en 30 jours</p>` : ''}<p>Source : ${esc(x.source)}</p></div>`;
+  };
+  $('holders').innerHTML = card('Strategy (MSTR)', h.mstr, "Société cotée de Michael Saylor, premier détenteur d'entreprise ; avoirs publiés à chaque achat (formulaire 8-K).")
+    + card('IBIT (BlackRock)', h.ibit, "Premier ETF bitcoin au comptant. Son prix moyen est estimé : flux nets cumulés divisés par les BTC détenus, c'est-à-dire le coût moyen des investisseurs de l'ETF.");
+  // Prix moyen de Strategy : en escalier, prolongé jusqu'au dernier jour de prix
+  const mstr = h.mstr?.series || [], ibit = h.ibit?.series || [];
+  const stepLine = (s, idx) => { if (!s.length) return []; const out = []; let k = -1; for (const [dt] of closes) { while (k + 1 < s.length && s[k + 1][0] <= dt) k++; if (k >= 0 && s[k][idx] != null) out.push([dt, s[k][idx]]); } return out; };
+  const kfmt = (v) => `${fr(v / 1000)} k`;
+  lineChart('hcost', 'hcosttip', [
+    { name: 'Prix', color: 'var(--ink)', pts: closes },
+    { name: 'Strategy', color: 'var(--mstr)', pts: stepLine(mstr, 2) },
+    { name: 'IBIT', color: 'var(--ibit)', pts: ibit.map((p) => [p[0], p[2]]) },
+  ], (v, full) => (full ? `${fr(v)} $` : kfmt(v)), from);
+  lineChart('hbtc', 'hbtctip', [
+    { name: 'Strategy', color: 'var(--mstr)', pts: stepLine(mstr, 1) },
+    { name: 'IBIT', color: 'var(--ibit)', pts: ibit.map((p) => [p[0], p[1]]) },
+  ], (v, full) => (full ? `${fr(v)} BTC` : kfmt(v)), from);
+  $('holdersnote').textContent = "Strategy : historique complet de ses achats. IBIT : nombre de BTC relevé chaque jour sur le site d'iShares (l'historique se construit depuis la mise en ligne) ; prix moyen estimé avec les flux nets cumulés publiés par SoSoValue. Une baisse rapide des BTC détenus signale des ventes ou des retraits massifs.";
+}
+
+const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); }); ro.observe($('psvg'));
 
 (async () => {
   if (window.SAMPLE_DATA) {

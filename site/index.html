@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5b5f66,#9ba0a8);--line:light-dark(#cfd2d6,#2e3136);--acc:#ff4f00;--bull:light-dark(#0f7a55,#3cc18f);--bear:light-dark(#c62f2f,#f06a6a);--neu:light-dark(#7b8088,#8d929a);--ma50:light-dark(#257de0,#338ced);--ma200:light-dark(#b8860b,#d9a521)}
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5b5f66,#9ba0a8);--line:light-dark(#cfd2d6,#2e3136);--acc:#ff4f00;--bull:light-dark(#0f7a55,#3cc18f);--bear:light-dark(#c62f2f,#f06a6a);--neu:light-dark(#7b8088,#8d929a);--ma50:light-dark(#257de0,#338ced);--ma200:light-dark(#b8860b,#d9a521);--mstr:light-dark(#d9480f,#ff7a3d);--ibit:light-dark(#6741d9,#9d7bff)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
@@ -121,6 +121,21 @@ a{color:inherit}
 <h2>Flux ETF spot BTC</h2>
 <p class="note" id="etfnote"></p>
 <div class="etf" id="etf"></div>
+
+<h2>Gros détenteurs : Strategy et IBIT</h2>
+<p class="note">Les deux plus gros détenteurs de bitcoins : Strategy (ex-MicroStrategy) et l'ETF IBIT de BlackRock. On suit leurs avoirs (accumulent-ils ou vendent-ils ?) et leur prix moyen d'achat face au prix du marché.</p>
+<div class="grid" id="holders"></div>
+<div class="chart">
+  <div class="legend"><span><i style="background:var(--ink)"></i>Prix BTC</span><span><i style="background:var(--mstr)"></i>Prix moyen Strategy</span><span><i style="background:var(--ibit)"></i>Prix moyen IBIT (estimé)</span></div>
+  <svg id="hcost" role="img" aria-label="Prix du bitcoin comparé au prix moyen d'achat de Strategy et d'IBIT"></svg>
+  <div class="tip" id="hcosttip"></div>
+</div>
+<div class="chart">
+  <div class="legend"><span><i style="background:var(--mstr)"></i>BTC détenus par Strategy</span><span><i style="background:var(--ibit)"></i>BTC détenus par IBIT</span></div>
+  <svg id="hbtc" role="img" aria-label="Nombre de bitcoins détenus par Strategy et IBIT"></svg>
+  <div class="tip" id="hbtctip"></div>
+</div>
+<p class="note" id="holdersnote"></p>
 
 <h2>Réglages et sources</h2>
 <details id="settings"><summary>Poids et seuils du score</summary>

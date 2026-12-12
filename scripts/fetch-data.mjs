@@ -144,6 +144,95 @@ else d.bgeo = await step('BGeometrics', async () => {
   return out;
 }) || prev.bgeo || null;
 
+// Gros détenteurs : Strategy (MSTR) et l'ETF IBIT de BlackRock
+const soso = (path) => get(`https://openapi.sosovalue.com/openapi/v1${path}`, { headers: { 'x-soso-api-key': process.env.SOSOVALUE_API_KEY } })
+  .then((j) => { const list = j.data?.list || j.data || j; if (!Array.isArray(list)) throw new Error('réponse inattendue'); return list; });
+const num = (x) => +String(x ?? '').replace(/[$,\s]/g, '').replace(/^\((.*)\)$/, '-$1');
+
+// Strategy : historique complet des achats (date, BTC détenus, prix moyen), relu une fois par jour.
+// Source 1 : SoSoValue (clé), source 2 : tableau de strategy.com/purchases.
+function strategyFromPurchases(rows) {
+  // rows : [date, btcAcq, coutUsd, btcTotal] du plus ancien au plus récent -> [date, BTC détenus, prix moyen]
+  let cost = 0, held = 0;
+  return rows.map(([dt, acq, usd, total]) => {
+    if (acq >= 0) cost += usd; else cost += held ? (cost / held) * acq : 0;
+    held = total || held + acq;
+    return [dt, Math.round(held), held ? Math.round(cost / held) : null];
+  });
+}
+if (prev.holders?.mstr?.fetched === today) d.mstrRaw = prev.holders.mstr;
+else d.mstrRaw = (process.env.SOSOVALUE_API_KEY ? await step('Strategy SoSoValue', async () => {
+  const all = [];
+  let end = null;
+  for (let i = 0; i < 5; i++) {
+    const page = await soso(`/btc-treasuries/MSTR/purchase-history?limit=100${end ? `&end_date=${end}` : ''}`);
+    const fresh = page.filter((x) => !all.some((y) => y.date === x.date));
+    all.push(...fresh);
+    if (page.length < 100 || !fresh.length) break;
+    end = day(Math.min(...page.map((x) => Date.parse(x.date))) - 864e5);
+  }
+  all.sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+  const computed = strategyFromPurchases(all.map((x) => [day(Date.parse(x.date)), +x.btc_acq, +x.acq_cost, +x.btc_holding]));
+  // avg_btc_cost = coût moyen cumulé publié ; à défaut, recalculé à partir des achats
+  return { source: 'SoSoValue', fetched: today, series: computed.map(([dt, h, c], i) => [dt, h, Math.round(+all[i].avg_btc_cost) || c]) };
+}) : null) || await step('Strategy strategy.com', async () => {
+  const html = await get('https://www.strategy.com/purchases', { text: true, headers: { 'User-Agent': 'Mozilla/5.0 (dashboard-btc, usage personnel)' } });
+  const rows = [];
+  for (const tr of html.split(/<tr[\s>]/i).slice(1)) {
+    const cells = [...tr.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((m) => m[1].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim());
+    const dm = cells.find((c) => /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(c));
+    if (!dm) continue;
+    const i = cells.indexOf(dm);
+    // Colonnes après la date : BTC acquis, prix moyen, coût (M$), BTC détenus
+    const [acq, , costM, total] = cells.slice(i + 1, i + 5).map(num);
+    const [mo, dd, yy] = dm.split('/');
+    if ([acq, costM, total].some((v) => isNaN(v))) continue;
+    rows.push([`${yy}-${mo.padStart(2, '0')}-${dd.padStart(2, '0')}`, acq, costM * 1e6, total]);
+  }
+  if (rows.length < 20) throw new Error('tableau introuvable (page chargée en JavaScript ?)');
+  rows.sort((a, b) => a[0].localeCompare(b[0]));
+  return { source: 'strategy.com', fetched: today, series: strategyFromPurchases(rows) };
+}) || prev.holders?.mstr || null;
+
+// IBIT : BTC détenus (fichier quotidien d'iShares), coût moyen estimé = flux nets cumulés / BTC détenus (SoSoValue)
+hist.ibit = hist.ibit || [];
+const ibitBtc = await step('IBIT iShares', async () => {
+  const csv = await get('https://www.ishares.com/us/products/333011/ibit/latest-holdings.csv', { text: true, headers: { 'User-Agent': 'Mozilla/5.0 (dashboard-btc, usage personnel)' } });
+  const lines = csv.split(/\r?\n/);
+  const asOf = lines.find((l) => /holdings as of/i.test(l));
+  const hi = lines.findIndex((l) => /quantity/i.test(l) && /ticker/i.test(l));
+  if (hi < 0) throw new Error('format du fichier changé');
+  const split = (l) => [...l.matchAll(/("([^"]*)"|[^,]*)(,|$)/g)].map((m) => (m[2] ?? m[1]).trim()).slice(0, -1);
+  const head = split(lines[hi]).map((h) => h.toLowerCase());
+  const row = lines.slice(hi + 1).map(split).find((c) => /^(btc|bitcoin)$/i.test(c[0]) || /bitcoin/i.test(c[1] || ''));
+  const btc = row && num(row[head.indexOf('quantity')]);
+  if (!btc) throw new Error('ligne bitcoin introuvable');
+  const dt = asOf ? Date.parse(asOf.replace(/^.*as of\s*,?\s*"?/i, '').replace(/".*$/, '')) : NaN;
+  return { date: isNaN(dt) ? today : day(dt), btc };
+});
+if (ibitBtc) {
+  const old = hist.ibit.find((x) => x[0] === ibitBtc.date);
+  hist.ibit = [...hist.ibit.filter((x) => x[0] !== ibitBtc.date), [ibitBtc.date, ibitBtc.btc, old?.[2] ?? null]];
+}
+if (process.env.SOSOVALUE_API_KEY && prev.holders?.ibitFlowsFetched !== today) {
+  await step('IBIT SoSoValue', async () => {
+    const closes = new Map(d.price?.closes || []);
+    for (const x of await soso('/etfs/IBIT/history')) {
+      if (x.cum_inflow == null || x.net_assets == null || !closes.get(x.date)) continue;
+      const btc = +x.net_assets / closes.get(x.date), cost = Math.round(+x.cum_inflow / btc);
+      const old = hist.ibit.find((y) => y[0] === x.date);
+      hist.ibit = [...hist.ibit.filter((y) => y[0] !== x.date), [x.date, old?.[1] ?? Math.round(btc), cost]];
+    }
+  });
+}
+hist.ibit = hist.ibit.sort((a, b) => a[0].localeCompare(b[0])).slice(-800);
+d.holders = {
+  mstr: d.mstrRaw,
+  ibit: hist.ibit.length ? { source: process.env.SOSOVALUE_API_KEY ? 'iShares + SoSoValue' : 'iShares', series: hist.ibit } : null,
+  ibitFlowsFetched: process.env.SOSOVALUE_API_KEY && !errors.some((e) => e.source === 'IBIT SoSoValue') ? today : prev.holders?.ibitFlowsFetched,
+};
+delete d.mstrRaw;
+
 // Score calculé avec les réglages par défaut (pour l'historique et les alertes de l'étape 4)
 const ev = evaluate(d);
 d.score = { total: ev.total, label: ev.label, opp: ev.opp, oppLabel: ev.oppLabel, blocks: Object.fromEntries(ev.blocks.map((b) => [b.id, b.score])) };
