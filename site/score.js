@@ -27,7 +27,7 @@ export const DEFAULTS = {
     oi:        { w: 5,  move: 2 },
     dominance: { w: 5,  move: 0.5 },
     mvrv:      { w: 25, bull: 1, bear: 3 },   // backtest 12/12/2026 : MVRV = meilleur indicateur d'opportunité
-    fng:       { w: 5,  bull: 25, bear: 75 },  // backtest : bruit quotidien, poids réduit
+    fng:       { w: 10, bull: 10, bear: 101 }, // étude du 13/12/2026 : seul le niveau < 10 précède un rebond (30 j : 76 % de hausses) ; l'avidité n'annonce pas de baisse fiable
     dollar:    { w: 5 },
     us10y:     { w: 5,  bear: 0.25 },
     stables:   { w: 5,  move: 0.5 },
@@ -116,7 +116,7 @@ const RULES = {
   } },
   fng: { block: 'value', name: 'Fear & Greed', about: 'Indice de sentiment de 0 (peur extrême) à 100 (avidité extrême), calculé sur volatilité, volumes et réseaux sociaux.', f(d, c) {
     const v = d.fng?.value; if (v == null) return null;
-    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: `${v} (${d.fng.label || ''})`, why: `Lecture contrarienne : sous ${n(c.bull)} accumuler, au-dessus de ${n(c.bear)} euphorie` };
+    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: `${v} (${d.fng.label || ''})`, why: c.bear > 100 ? `Sous ${n(c.bull)} (peur extrême) : rebond fréquent dans le mois. L'avidité n'est pas un signal de vente fiable (backtest)` : `Lecture contrarienne : sous ${n(c.bull)} accumuler, au-dessus de ${n(c.bear)} euphorie` };
   } },
   dollar: { block: 'macro', name: 'Dollar (indice large Fed)', about: 'Force du dollar face aux grandes devises : un dollar faible favorise en général les actifs risqués.', f(d) {
     const s = (d.dollar?.series || []).map((x) => x[1]); const m = sma(s, 50);
