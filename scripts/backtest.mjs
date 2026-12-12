@@ -10,7 +10,7 @@ import { loadHistory, day } from './history.mjs';
 
 const OUT = new URL('../site/backtest.json', import.meta.url);
 // Avec --si-perime : ne relance que si le dernier test a plus de 6 jours ou si les règles (score.js) ont changé
-const scoreHash = createHash('sha1').update(await readFile(new URL('../site/score.js', import.meta.url))).digest('hex').slice(0, 12);
+const scoreHash = createHash('sha1').update(await readFile(new URL('../site/score.js', import.meta.url)) + await readFile(new URL(import.meta.url))).digest('hex').slice(0, 12);
 if (process.argv.includes('--si-perime')) {
   const old = await readFile(OUT, 'utf8').then(JSON.parse).catch(() => null);
   if (old && old.scoreHash === scoreHash && Date.now() - Date.parse(old.updated) < 6 * 864e5) { console.log('Backtest à jour'); process.exit(0); }
@@ -26,9 +26,10 @@ const days = [];
 for (let i = 0; i < cm.length; i++) {
   const t = cm[i].d;
   if (t < START) continue;
-  const ev = evaluate(dataAt(i));
+  const dt = dataAt(i);
+  const ev = evaluate(dt);
   if (!ids.length) ids.push(...ev.rows.map((r) => r.id));
-  days.push({ d: t, p: cm[i].p, s: ev.rows.map((r) => r.s), f30: fwd(i, 30), f90: fwd(i, 90), f180: fwd(i, 180), f365: fwd(i, 365) });
+  days.push({ d: t, p: cm[i].p, fng: dt.fng?.value ?? null, s: ev.rows.map((r) => r.s), f7: fwd(i, 7), f30: fwd(i, 30), f90: fwd(i, 90), f180: fwd(i, 180), f365: fwd(i, 365) });
 }
 const blockOf = Object.fromEntries(evaluate({}).rows.map((r) => [r.id, r.block]));
 const gaugeOf = (id) => BLOCKS.find((b) => b.id === blockOf[id])?.gauge;
@@ -102,6 +103,28 @@ const tuned = { ...base };
 for (const id of dirC) tuned[id] = bestDir.w[id];
 for (const id of oppC) tuned[id] = bestOpp.w[id];
 
+// Étude dédiée au Fear & Greed : rendement futur selon son niveau, à plusieurs horizons
+const fngDays = days.filter((x) => x.fng != null);
+const FNG_BINS = [['0-10', 0, 10], ['10-25', 10, 25], ['25-45', 25, 45], ['45-55', 45, 55], ['55-75', 55, 75], ['75-90', 75, 90], ['90-100', 90, 101]];
+function fngTable(list) {
+  const line = (name, sel) => ({ name, jours: sel.length, ...Object.fromEntries(['f7', 'f30', 'f90', 'f365'].flatMap((h) => {
+    const v = sel.filter((x) => x[h] != null);
+    return [[`${h}Moyen`, pctR(mean(v.map((x) => x[h])))], [`${h}Positif`, v.length ? Math.round((v.filter((x) => x[h] > 0).length / v.length) * 100) : null]];
+  })) });
+  return [line('Tous les jours', list), ...FNG_BINS.map(([n, lo, hi]) => line(n, list.filter((x) => x.fng >= lo && x.fng < hi)))];
+}
+// Événements : première entrée sous 15 (peur extrême) ou au-dessus de 80 après 30 jours sans y être
+function fngEvents(list, test, gap = 30) {
+  const ev = []; let lastIn = -Infinity;
+  list.forEach((x, i) => { if (test(x.fng)) { if (i - lastIn > gap) ev.push(x); lastIn = i; } });
+  return { nombre: ev.length, dates: ev.map((x) => x.d), ...Object.fromEntries(['f7', 'f30', 'f90', 'f365'].map((h) => [h, pctR(mean(ev.filter((x) => x[h] != null).map((x) => x[h])))])) };
+}
+const fngStudy = {
+  tout: fngTable(fngDays), reglage: fngTable(fngDays.filter((x) => x.d < SPLIT)), verification: fngTable(fngDays.filter((x) => x.d >= SPLIT)),
+  correlation: Object.fromEntries(['f7', 'f30', 'f90', 'f365'].map((h) => [h, spearman(fngDays.map((x) => -x.fng), fngDays.map((x) => x[h]))])),
+  entreesPeurExtreme: fngEvents(fngDays, (v) => v < 15), entreesAvidite: fngEvents(fngDays, (v) => v > 80),
+};
+
 const cur = report(base, 'Poids actuels');
 const opt = report(tuned, 'Poids optimisés sur 2018-2022');
 const strip = ({ rows, ...r }) => r;
@@ -109,7 +132,7 @@ await writeFile(OUT, JSON.stringify({
   updated: new Date().toISOString(), scoreHash,
   periode: { debut: days[0].d, fin: days.at(-1).d, reglageJusquA: SPLIT },
   testes: tested, absents: ids.filter((id) => !tested.includes(id) && base[id] > 0),
-  actuels: strip(cur), optimises: strip(opt),
+  actuels: strip(cur), optimises: strip(opt), fearGreed: fngStudy,
   // Jauges recalculées avec les poids actuels, pour l'historique affiché sur la page (3 dernières années)
   serie: cur.rows.filter((x) => x.d >= day(Date.now() - 3 * 365 * 864e5)).map((x) => [x.d, x.dir, x.opp]),
 }));
