@@ -1,0 +1,120 @@
+/* ==========================================================================
+   Design tokens — Tendance BTC · direction artistique « Ignition »
+   Minimaliste, haut de gamme, audacieux, ludique. Sombre d'abord.
+   Toutes les valeurs de l'interface viennent d'ici : changer un token
+   change tout le site. Le thème clair suit le système (ou le bouton ◐).
+   ========================================================================== */
+:root {
+  color-scheme: dark;           /* sombre par défaut ; le bouton ◐ bascule en clair */
+
+  /* ---- 1. Couleurs primitives (ne pas utiliser directement dans les composants) */
+  --c-void: #05060a;       /* noir spatial */
+  --c-carbon: #0c0e14;     /* surface carte */
+  --c-graphite: #151923;   /* surface surélevée */
+  --c-steel-800: #252a37;
+  --c-steel-600: #3a4152;
+  --c-steel-400: #8b93a7;
+  --c-steel-300: #aab1c2;
+  --c-frost: #f5f7fb;      /* blanc froid */
+  --c-paper: #f2f3f6;
+  --c-white: #ffffff;
+  --c-ignition: #ff6a1a;   /* orange bitcoin électrique : la signature */
+  --c-ignition-deep: #d94a00;
+  --c-volt: #2ef2a0;       /* vert menthe néon : haussier */
+  --c-volt-deep: #08875a;
+  --c-flare: #ff4d6d;      /* rouge corail : baissier */
+  --c-flare-deep: #cc1f44;
+  --c-pulse: #4d9bff;      /* bleu : MM 50 j */
+  --c-solar: #f5c451;      /* jaune : MM 200 j */
+  --c-ultra: #a88bff;      /* violet : IBIT */
+
+  /* ---- 2. Couleurs sémantiques (sombre, clair) */
+  --color-bg: light-dark(var(--c-paper), var(--c-void));
+  --color-surface: light-dark(var(--c-white), var(--c-carbon));
+  --color-surface-raised: light-dark(#f7f8fa, var(--c-graphite));
+  --color-border: light-dark(#dfe2e9, var(--c-steel-800));
+  --color-border-strong: light-dark(#c3c8d3, var(--c-steel-600));
+  --color-text: light-dark(#0a0b10, var(--c-frost));
+  --color-text-muted: light-dark(#525a6b, var(--c-steel-300));
+  --color-text-faint: light-dark(#7a8292, var(--c-steel-400));
+  --color-accent: light-dark(var(--c-ignition-deep), var(--c-ignition));
+  --color-accent-ink: #0a0b10;   /* texte posé sur l'accent */
+  --color-accent-glow: light-dark(rgb(255 106 26 / .22), rgb(255 106 26 / .45));
+  --color-bull: light-dark(var(--c-volt-deep), var(--c-volt));
+  --color-bear: light-dark(var(--c-flare-deep), var(--c-flare));
+  --color-neutral: light-dark(#6b7385, var(--c-steel-400));
+  --color-focus: var(--color-accent);
+  /* séries de graphiques */
+  --color-series-ma50: light-dark(#1f6fe0, var(--c-pulse));
+  --color-series-ma200: light-dark(#b07d00, var(--c-solar));
+  --color-series-mstr: light-dark(#e04f0a, #ff8a4c);
+  --color-series-ibit: light-dark(#6741d9, var(--c-ultra));
+
+  /* ---- 3. Typographie */
+  --font-display: "Unbounded", "Geist", system-ui, sans-serif;  /* titres, gros chiffres */
+  --font-sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;  /* texte */
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;    /* étiquettes, données */
+  --fs-2xs: 11px;   /* étiquettes en capitales */
+  --fs-xs: 12.5px;
+  --fs-sm: 14px;
+  --fs-base: 16px;
+  --fs-md: 18px;
+  --fs-lg: 22px;
+  --fs-xl: clamp(24px, 3vw, 32px);       /* titres de section */
+  --fs-2xl: clamp(30px, 4.6vw, 56px);    /* titre de page */
+  --fs-num: clamp(56px, 8vw, 96px);      /* chiffre des jauges */
+  --fs-num-sm: clamp(28px, 3vw, 36px);   /* chiffres des cartes */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  --lh-tight: 1.02;
+  --lh-snug: 1.25;
+  --lh-body: 1.6;
+  --ls-display: -0.035em;
+  --ls-label: 0.12em;
+
+  /* ---- 4. Espacements (grille de 4 px) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+  --sp-20: 80px;
+  --sp-24: 96px;
+  --page-max: 1280px;
+  --page-gutter: clamp(16px, 4vw, 40px);
+  --section-gap: clamp(56px, 8vw, 104px);
+  --nav-h: 60px;
+
+  /* ---- 5. Rayons, bordures, ombres */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+  --border-w: 1px;
+  --shadow-card: light-dark(0 1px 2px rgb(10 11 16 / .04), 0 1px 0 rgb(255 255 255 / .04) inset);
+  --shadow-pop: light-dark(0 12px 32px -12px rgb(10 11 16 / .18), 0 24px 48px -24px rgb(0 0 0 / .8));
+  --glow-accent: 0 0 0 1px var(--color-accent), 0 0 24px var(--color-accent-glow);
+
+  /* ---- 6. Mouvement */
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --dur-fast: .15s;
+  --dur-base: .3s;
+  --dur-slow: .8s;
+
+  /* ---- 7. Composants */
+  --btn-h: 44px;
+  --btn-pad-x: 20px;
+  --card-pad: clamp(16px, 2.2vw, 24px);
+  --chip-h: 26px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
