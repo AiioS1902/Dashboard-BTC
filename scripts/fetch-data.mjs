@@ -82,24 +82,12 @@ d.dominance = await step('Dominance CoinPaprika', async () => {
   return { value: v, series: hist.dominance };
 });
 
-// Flux ETF : Farside (HTML), secours SoSoValue si la clé est configurée
-d.etf = await step('ETF Farside', async () => {
-  const html = await get('https://farside.co.uk/btc/', { text: true });
-  const days = [];
-  for (const tr of html.split(/<tr[\s>]/i).slice(1)) {
-    const cells = [...tr.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((m) => m[1].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim());
-    if (!cells.length || !/^\d{1,2} \w{3} \d{4}$/.test(cells[0])) continue;
-    const raw = cells.at(-1).replace(/,/g, '');
-    const v = raw === '-' || raw === '' ? 0 : raw.startsWith('(') ? -parseFloat(raw.slice(1)) : parseFloat(raw);
-    if (!isNaN(v)) days.push([day(Date.parse(cells[0] + ' UTC')), v]);
-  }
-  if (days.length < 5) throw new Error('tableau introuvable (format du site changé ?)');
-  return { source: 'Farside', days: days.slice(-30) };
-}) || (process.env.SOSOVALUE_API_KEY ? await step('ETF SoSoValue', async () => {
+// Flux ETF : SoSoValue (clé gratuite). Farside retiré : il refuse les serveurs de GitHub (HTTP 403).
+d.etf = process.env.SOSOVALUE_API_KEY ? await step('ETF SoSoValue', async () => {
   const j = await get('https://openapi.sosovalue.com/openapi/v1/etfs/summary-history?symbol=BTC&country_code=US&limit=30', { headers: { 'x-soso-api-key': process.env.SOSOVALUE_API_KEY } });
   const list = j.data?.list || j.data || [];
   return { source: 'SoSoValue', days: list.map((x) => [x.date, +x.total_net_inflow / 1e6]).reverse() };
-}) : null);
+}) : null;
 
 d.mvrv = await step('MVRV Coin Metrics', async () => {
   const j = await get('https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=CapMVRVCur&frequency=1d&page_size=400&paging_from=end');
