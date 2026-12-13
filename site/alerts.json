@@ -1,0 +1,27 @@
+{
+ "state": {
+  "tendance": "Baissière",
+  "opportunite": "Forte",
+  "etfJour": "2026-12-11",
+  "fngBas": true,
+  "mvrvBas": true,
+  "mstrJour": "2026-12-07",
+  "ibitJour": "2026-12-11",
+  "murs": {}
+ },
+ "log": [
+  {
+   "at": "2026-12-13T00:01:21.881Z",
+   "key": "fngBas",
+   "text": "Fear & Greed à 7 : peur extrême. Historiquement, hausse dans le mois suivant 3 fois sur 4",
+   "sent": false
+  },
+  {
+   "at": "2026-12-13T00:01:21.881Z",
+   "key": "mvrvBas",
+   "text": "MVRV à 0,92 : prix sous le prix réalisé (coût moyen du marché), zone historique de bas de cycle",
+   "sent": false
+  }
+ ],
+ "updated": "2026-12-13T00:01:21.881Z"
+}
