@@ -22,6 +22,12 @@ jobs:
         run: node scripts/fetch-data.mjs
         env:
           SOSOVALUE_API_KEY: ${{ secrets.SOSOVALUE_API_KEY }}
+      - name: Alertes Telegram
+        continue-on-error: true
+        run: node scripts/alerts.mjs
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Test sur le passé (une fois par semaine ou si les règles changent)
         continue-on-error: true
         run: node scripts/backtest.mjs --si-perime
@@ -32,7 +38,7 @@ jobs:
         run: |
           git config user.name "dashboard-bot"
           git config user.email "dashboard-bot@users.noreply.github.com"
-          git add site/data.json site/history.json; for f in site/backtest.json site/model.json; do [ -f "$f" ] && git add "$f"; done; true
+          git add site/data.json site/history.json; for f in site/backtest.json site/model.json site/alerts.json; do [ -f "$f" ] && git add "$f"; done; true
           if ! git diff --cached --quiet; then git commit -m "Données $(date -u +%F' '%H:%M)" && git push; fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

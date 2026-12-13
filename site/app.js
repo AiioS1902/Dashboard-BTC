@@ -6,7 +6,7 @@ const fr = (x, d = 0) => Number(x).toLocaleString('fr-FR', { maximumFractionDigi
 const sig = (s, opp) => (s === 1 ? ['s1', opp ? 'Favorable' : 'Haussier'] : s === -1 ? ['s-1', opp ? 'Défavorable' : 'Baissier'] : s === 0 ? ['s0', 'Neutre'] : ['sx', 'Sans donnée']);
 const signed = (x) => (x == null ? '–' : (x > 0 ? '+' : '') + x);
 const signedTxt = signed;
-let backtest = null, model = null;
+let backtest = null, model = null, alerts = null;
 const KEY = 'tendance-btc-reglages';
 
 let data = null;
@@ -37,7 +37,11 @@ async function addBinance(d) {
 function render() {
   const ev = evaluate(data, cfg);
   const upd = new Date(data.updated);
-  $('meta').textContent = `${data.price?.last ? fr(data.price.last) + ' $ · ' : ''}mis à jour le ${upd.toLocaleDateString('fr-FR')} à ${upd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+  // Fraîcheur : le job tourne toutes les 2 h ; au-delà de 24 h la collecte est sans doute en panne
+  const ageH = (Date.now() - upd) / 36e5, nErr = (data.errors || []).length;
+  $('meta').innerHTML = `${data.price?.last ? fr(data.price.last) + ' $ · ' : ''}<span class="${ageH > 24 ? 'stale' : ageH > 6 ? 'late' : ''}">mis à jour le ${upd.toLocaleDateString('fr-FR')} à ${upd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>${nErr ? ` · <a href="#srcs">${nErr} source${nErr > 1 ? 's' : ''} en erreur</a>` : ''}`;
+  $('stalebox').hidden = ageH <= 24;
+  $('stalebox').textContent = ageH > 24 ? `Attention : données vieilles de ${ageH > 48 ? fr(ageH / 24) + ' jours' : fr(ageH) + ' heures'}. La mise à jour automatique (toutes les 2 h) semble en panne : les jauges ne reflètent pas le marché actuel.` : '';
   const oppHigh = cfg.oppHigh ?? DEFAULTS.oppHigh, oppLow = cfg.oppLow ?? DEFAULTS.oppLow;
   $('title').textContent = `Tendance ${ev.label.toLowerCase()}, opportunité d'achat ${ev.oppLabel.toLowerCase()}`;
   $('dca').textContent = dcaReading(ev);
@@ -76,7 +80,30 @@ function render() {
     ['BGeometrics', data.bgeo?.date ? `lu le ${data.bgeo.date} (1 lecture par jour)` : '–'],
   ].map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>`;
   drawPrice();
+  renderBook();
+  renderAlerts();
   renderHolders();
+}
+
+// Zones de liquidité : murs d'ordres des carnets, relevés à chaque passage du job
+const exNames = (ex) => Object.entries(ex).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${fr(v, v < 10 ? 1 : 0)}`).join(', ');
+function renderBook() {
+  const b = data.book;
+  if (!b?.walls) { $('book').innerHTML = '<p class="note">Carnets d\'ordres pas encore relevés : ils le seront au prochain passage du job.</p>'; return; }
+  const at = new Date(b.at);
+  $('book').innerHTML = `<p class="note">Relevé du ${at.toLocaleDateString('fr-FR')} à ${at.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}, prix ${fr(b.mid)} $. Ordres regroupés par tranches de ${fr(b.bin)} $ ; une tranche normale contient ${fr(b.median, 1)} BTC, un mur au moins 3 fois plus. « Durable » = vu à au moins 6 des ${b.passages} derniers relevés (environ 12 h sur 24 h).</p>
+    <div class="scroll"><table><tr><th>Côté</th><th>Prix</th><th>Écart</th><th>Taille</th><th>Durée</th><th>Plateformes (BTC)</th></tr>${b.walls.map((w) => `<tr>
+      <td class="${w.side === 'bid' ? 's1' : 's-1'}">${w.side === 'bid' ? 'Achat (support)' : 'Vente (résistance)'}</td><td class="nw">${fr(w.price)} $</td><td class="nw">${w.pct > 0 ? '+' : ''}${fr(w.pct, 1)} %</td>
+      <td class="nw">${fr(w.btc)} BTC<br><small class="note">${fr(w.usd / 1e6, 1)} M$ · ×${fr(w.ratio, 1)}</small></td><td>${w.seen >= 6 ? '<b>Durable</b>' : 'Récent'}<br><small class="note">${w.seen} relevé${w.seen > 1 ? 's' : ''} / ${b.passages}</small></td><td><small>${esc(exNames(w.ex))}</small></td></tr>`).join('')}</table></div>
+    <p class="note">Limites de la version gratuite : une photo toutes les 2 h, donc les ordres posés puis retirés entre deux photos (spoofing) passent inaperçus, et un mur peut disparaître avant que le prix l'atteigne. Profondeur lue : ${Object.entries(b.cover || {}).map(([k, c]) => `${k} ${fr(c.bas, 1)} % / +${fr(c.haut, 1)} %`).join(' · ')} (au-delà de ±15 % non compté).</p>`;
+}
+
+// Dernières alertes notées par le job (envoyées sur Telegram si les secrets sont configurés)
+function renderAlerts() {
+  const log = alerts?.log || [];
+  $('alertlog').innerHTML = `${alerts?.telegramOk ? '<p class="note">Telegram connecté : chaque alerte est envoyée sur ton téléphone.</p>' : '<p class="note">Telegram pas encore connecté : les alertes sont seulement listées ici.</p>'}
+    ${log.length ? `<div class="scroll"><table><tr><th>Date</th><th>Alerte</th></tr>${log.slice(0, 15).map((x) => `<tr><td>${new Date(x.at).toLocaleString('fr-FR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(x.text)}</td></tr>`).join('')}</table></div>` : '<p class="note">Aucune alerte pour l\'instant.</p>'}
+    <p class="note">Alertes suivies : changement de zone d'une jauge, flux ETF d'au moins 500 M$ sur un jour, Fear &amp; Greed sous 10, MVRV sous 1 ou au-dessus de 3,5, funding extrême, vente de Strategy ou achat de plus de 10 000 BTC, baisse d'IBIT d'au moins 1 % sur un jour, prix à moins de 2 % d'un mur durable. Seuils réglables dans scripts/alerts-config.json ; une seule alerte tant que la situation ne change pas.</p>`;
 }
 
 // Aide au DCA : multiplicateur de la semaine et trois niveaux d'ordres limites
@@ -178,8 +205,11 @@ function drawPrice() {
   for (let i = 1; i < all.length; i++) if (m50[i - 1] && m200[i - 1] && m50[i] && m200[i] && Math.sign(m50[i] - m200[i]) !== Math.sign(m50[i - 1] - m200[i - 1])) cross = { d: all[i][0], gold: m50[i] > m200[i], i: i - k };
   $('cross').textContent = cross ? `Dernier croisement : ${cross.gold ? 'golden cross (MM50 passe au-dessus de la MM200)' : 'death cross (MM50 passe sous la MM200)'} le ${new Date(cross.d + 'T12:00').toLocaleDateString('fr-FR')}.` : (m200.at(-1) ? `Pas de croisement MM50 / MM200 sur la période : MM50 ${m50.at(-1) > m200.at(-1) ? 'au-dessus' : 'en dessous'} de la MM200.` : '');
   if (cross && cross.i >= 0) grid += `<line x1="${X(cross.i)}" x2="${X(cross.i)}" y1="${T}" y2="${H - B}" stroke="var(--acc)" stroke-width="1.5"/><text x="${X(cross.i) + 4}" y="${T + 12}" font-size="12" fill="var(--acc)">${cross.gold ? 'golden cross' : 'death cross'}</text>`;
+  // Murs d'ordres actuels : traits sur la droite du graphique (épaisseur selon la taille, plein si durable)
+  const wx = X(Math.max(0, pts.length - 1 - 45));
+  const walls = (data.book?.walls || []).filter((w) => w.price > lo && w.price < hi).map((w) => `<line x1="${wx}" x2="${W - R}" y1="${Y(w.price)}" y2="${Y(w.price)}" stroke="var(--${w.side === 'bid' ? 'bull' : 'bear'})" stroke-width="${Math.min(7, 1.5 + w.ratio / 3).toFixed(1)}" stroke-opacity="${w.seen >= 6 ? 0.9 : 0.45}"${w.seen >= 6 ? '' : ' stroke-dasharray="4 3"'}><title>${w.side === 'bid' ? 'Mur d\'achat' : 'Mur de vente'} ${fr(w.btc)} BTC à ${fr(w.price)} $</title></line>`).join('');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.innerHTML = `${grid}<path d="${path('b')}" fill="none" stroke="var(--ma200)" stroke-width="2"/><path d="${path('a')}" fill="none" stroke="var(--ma50)" stroke-width="2"/><path d="${path('r')}" fill="none" stroke="var(--real)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${path('s')}" fill="none" stroke="var(--mstr)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${path('i')}" fill="none" stroke="var(--ibit)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${path('p')}" fill="none" stroke="var(--ink)" stroke-width="2"/><line id="xh" y1="${T}" y2="${H - B}" stroke="var(--mute)" stroke-dasharray="3 3" visibility="hidden"/><circle id="xd" r="4" fill="var(--acc)" stroke="var(--card)" stroke-width="2" visibility="hidden"/><rect x="0" y="0" width="${W}" height="${H}" fill="transparent" id="hit"/>`;
+  svg.innerHTML = `${grid}<path d="${path('b')}" fill="none" stroke="var(--ma200)" stroke-width="2"/><path d="${path('a')}" fill="none" stroke="var(--ma50)" stroke-width="2"/><path d="${path('r')}" fill="none" stroke="var(--real)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${path('s')}" fill="none" stroke="var(--mstr)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${path('i')}" fill="none" stroke="var(--ibit)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${path('p')}" fill="none" stroke="var(--ink)" stroke-width="2"/>${walls}<line id="xh" y1="${T}" y2="${H - B}" stroke="var(--mute)" stroke-dasharray="3 3" visibility="hidden"/><circle id="xd" r="4" fill="var(--acc)" stroke="var(--card)" stroke-width="2" visibility="hidden"/><rect x="0" y="0" width="${W}" height="${H}" fill="transparent" id="hit"/>`;
   const move = (ev) => {
     const r = svg.getBoundingClientRect(), x = ((ev.touches?.[0] || ev).clientX - r.left) * (W / r.width);
     const i = Math.max(0, Math.min(pts.length - 1, Math.round(((x - L) / (W - L - R)) * (pts.length - 1)))), q = pts[i];
@@ -283,7 +313,7 @@ const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHold
   } else {
     try { data = await fetch('data.json', { cache: 'no-store' }).then((r) => r.json()); }
     catch (e) { $('title').textContent = 'Données indisponibles'; $('meta').textContent = 'data.json introuvable : le job de mise à jour a-t-il tourné ?'; return; }
-    [backtest, model] = await Promise.all(['backtest.json', 'model.json'].map((f) => fetch(f, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
+    [backtest, model, alerts] = await Promise.all(['backtest.json', 'model.json', 'alerts.json'].map((f) => fetch(f, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
     render();
     await addBinance(data);
   }
