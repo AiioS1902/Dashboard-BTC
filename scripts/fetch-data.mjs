@@ -275,25 +275,38 @@ d.book = await step('Zones de liquidité', async () => {
   const raw = mid * 0.0025, mag = 10 ** Math.floor(Math.log10(raw));
   const bin = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((x) => x >= raw);
   const range = 0.15;
-  const bins = new Map(); // prix de la tranche -> { bid|ask, total, ex: {nom: BTC} }
-  const cover = {};
+  // Chaque plateforme ne publie qu'une partie de son carnet (Kraken et OKX : quelques % autour du prix) :
+  // une tranche est comparée, plateforme par plateforme, à la tranche médiane de cette plateforme,
+  // en ne comptant que les plateformes dont le carnet couvre ce prix.
+  const bins = new Map(); // "côté:prix" -> { side, price, btc, ex: {nom: BTC} }
+  const cover = {}, per = {};
   for (const [name, b] of ok) {
+    const lo = Math.max(Math.min(...b.bids.map((r) => r[0])), mid * (1 - range));
+    const hi = Math.min(Math.max(...b.asks.map((r) => r[0])), mid * (1 + range));
+    cover[name] = { bas: Math.round((lo / mid - 1) * 1000) / 10, haut: Math.round((hi / mid - 1) * 1000) / 10, lo, hi };
+    const own = new Map();
     for (const [s, rows] of [['bid', b.bids], ['ask', b.asks]]) {
       for (const [p, q] of rows) {
-        if (Math.abs(p / mid - 1) > range) continue;
+        if (p < lo || p > hi) continue;
         const k = Math.round(p / bin) * bin, key = `${s}:${k}`;
+        own.set(key, (own.get(key) || 0) + q);
         const x = bins.get(key) || { side: s, price: k, btc: 0, ex: {} };
         x.btc += q; x.ex[name] = (x.ex[name] || 0) + q;
         bins.set(key, x);
       }
     }
-    const lo = Math.min(...b.bids.map((r) => r[0])), hi = Math.max(...b.asks.map((r) => r[0]));
-    cover[name] = { bas: Math.round((lo / mid - 1) * 1000) / 10, haut: Math.round((hi / mid - 1) * 1000) / 10 };
+    const v = [...own.values()].sort((x, y) => x - y);
+    per[name] = v[Math.floor(v.length / 2)] || 1;
   }
-  const all = [...bins.values()];
+  const all = [...bins.values()].map((x) => {
+    const covering = ok.map(([n]) => n).filter((n) => x.price >= cover[n].lo && x.price <= cover[n].hi);
+    return { ...x, ratio: covering.reduce((t, n) => t + (x.ex[n] || 0) / per[n], 0) / (covering.length || 1) };
+  });
+  for (const c of Object.values(cover)) { delete c.lo; delete c.hi; }
   const med = all.map((x) => x.btc).sort((a, b) => a - b)[Math.floor(all.length / 2)] || 1;
-  // Murs : au moins 3 fois la tranche médiane, les 6 plus gros de chaque côté
-  const pick = (s) => all.filter((x) => x.side === s && x.btc >= 3 * med && Math.abs(x.price / mid - 1) >= 0.005) // hors écart immédiat autour du prix.sort((a, b) => b.btc - a.btc).slice(0, 6);
+  // Murs : au moins 3 fois une tranche normale, hors écart immédiat autour du prix, les 6 plus forts de chaque côté
+  const pick = (s) => all.filter((x) => x.side === s && x.ratio >= 3 && Math.abs(x.price / mid - 1) >= 0.005)
+    .sort((a, b) => b.ratio - a.ratio).slice(0, 6);
   const walls = [...pick('bid'), ...pick('ask')];
   const snap = [new Date().toISOString(), walls.map((w) => [w.side, w.price, Math.round(w.btc)])];
   hist.walls = [...hist.walls, snap].slice(-12); // 12 passages = environ 24 h
@@ -302,7 +315,7 @@ d.book = await step('Zones de liquidité', async () => {
     at: snap[0], mid: Math.round(mid), bin, median: Math.round(med * 10) / 10, cover, passages: hist.walls.length,
     walls: walls.map((w) => ({
       side: w.side, price: w.price, btc: Math.round(w.btc * 10) / 10, usd: Math.round(w.btc * w.price),
-      pct: Math.round((w.price / mid - 1) * 1000) / 10, ratio: Math.round((w.btc / med) * 10) / 10, seen: seen(w),
+      pct: Math.round((w.price / mid - 1) * 1000) / 10, ratio: Math.round(w.ratio * 10) / 10, seen: seen(w),
       ex: Object.fromEntries(Object.entries(w.ex).map(([k, v]) => [k, Math.round(v * 10) / 10])),
     })).sort((a, b) => b.price - a.price),
   };
