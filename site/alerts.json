@@ -7,9 +7,17 @@
   "mvrvBas": true,
   "mstrJour": "2026-12-07",
   "ibitJour": "2026-12-11",
-  "murs": {}
+  "murs": {
+   "bid:45000": true
+  }
  },
  "log": [
+  {
+   "at": "2026-12-14T23:21:01.058Z",
+   "key": "mur",
+   "text": "Prix à 1,1 % d'un mur d'achat (support) : 997 BTC vers 45 000 $, présent depuis 12 passages",
+   "sent": false
+  },
   {
    "at": "2026-12-13T00:01:21.881Z",
    "key": "fngBas",
@@ -23,5 +31,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-14T21:14:41.143Z"
+ "updated": "2026-12-14T23:21:01.058Z"
 }
