@@ -23,13 +23,13 @@ export const DEFAULTS = {
     ma:        { w: 20 },
     momentum:  { w: 15, move: 10 },
     etf:       { w: 15, bull: 1000, bear: -1000, alertDay: 500 },
-    funding:   { w: 10, bull: 0, bear: 0.03 },
+    funding:   { w: 10, bull: 0, mid: 0.01, bear: 0.03 }, // 0,01 % / 8 h = niveau normal
     oi:        { w: 5,  move: 2 },
     dominance: { w: 5,  move: 0.5 },
-    mvrv:      { w: 25, bull: 1, bear: 3 },   // backtest 12/12/2026 : MVRV = meilleur indicateur d'opportunité
-    fng:       { w: 10, bull: 10, bear: 101 }, // étude du 13/12/2026 : seul le niveau < 10 précède un rebond (30 j : 76 % de hausses) ; l'avidité n'annonce pas de baisse fiable
+    mvrv:      { w: 25, bull: 1, mid: 1.6, bear: 3 }, // backtest 12/12/2026 : MVRV = meilleur indicateur d'opportunité ; 1,6 ≈ niveau médian depuis 2018
+    fng:       { w: 10, bull: 10, mid: 50, bear: 101 }, // étude du 13/12/2026 : seul le niveau < 10 précède un rebond (30 j : 76 % de hausses) ; l'avidité n'annonce pas de baisse fiable
     dollar:    { w: 5 },
-    us10y:     { w: 5,  bear: 0.25 },
+    us10y:     { w: 5,  bull: 0.1, bear: 0.25 },
     stables:   { w: 5,  move: 0.5 },
     m2:        { w: 5 },
     fedrate:   { w: 0 },                       // bloc Liquidité macro (13/12) : affiché, hors score tant que non activé
@@ -58,6 +58,17 @@ const n = (x) => String(x).replace('.', ',');
 const pct = (a, b) => (a != null && b ? (a / b - 1) * 100 : null);
 const sign = (x) => (x > 0 ? '+' : '');
 const fmt = (x, d = 1) => x == null || Number.isNaN(x) ? '–' : Number(x).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+// Signal gradué entre -1 et +1 : +1 au seuil favorable (bull), 0 au niveau normal (mid), -1 au seuil défavorable (bear).
+// Utilisé par les indicateurs d'opportunité : un MVRV de 1,1 est presque aussi favorable qu'un MVRV de 0,9,
+// au lieu de basculer brutalement de 0 à +1 au passage du seuil.
+export function grade(v, bull, bear, mid = (bull + bear) / 2) {
+  const r = bull < bear
+    ? (v <= bull ? 1 : v >= bear ? -1 : v <= mid ? (mid - v) / (mid - bull) : -(v - mid) / (bear - mid))
+    : (v >= bull ? 1 : v <= bear ? -1 : v >= mid ? (v - mid) / (bull - mid) : -(mid - v) / (mid - bear));
+  return Math.round(r * 100) / 100;
+}
+const strength = (s) => (Math.abs(s) >= 0.95 ? 'pleinement' : Math.abs(s) >= 0.5 ? 'nettement' : Math.abs(s) >= 0.15 ? 'un peu' : null);
+
 export const money = (m) => `${sign(m)}${fmt(m, 0)} M$`;
 
 // Moyenne du funding (en % par 8 h) des plateformes disponibles, pondérée par l'open interest
@@ -70,40 +81,55 @@ export function blendFunding(f) {
 
 // Chaque fonction renvoie { s: -1|0|1, v: texte valeur, why: règle appliquée } ou null si donnée absente
 const RULES = {
-  ma: { block: 'trend', name: 'Prix vs moyennes 50/200 j', about: 'Compare le prix à ses moyennes sur 50 et 200 jours : au-dessus, la tendance de fond monte.', f(d) {
+  ma: { block: 'trend', name: 'Prix vs moyennes 50/200 j', about: 'Compare le prix à sa moyenne des 50 derniers jours (MM50, court terme) et des 200 derniers jours (MM200, long terme).', f(d) {
     const c = (d.price?.closes || []).map((x) => x[1]);
     const p = d.price?.last ?? c[c.length - 1], m50 = sma(c, 50), m200 = sma(c, 200);
     if (p == null || m200 == null) return null;
     const s = p > m200 && m50 > m200 ? 1 : p < m200 && m50 < m200 ? -1 : 0;
-    return { s, v: `${fmt(p, 0)} $`, why: `MM50 ${fmt(m50, 0)} $, MM200 ${fmt(m200, 0)} $`, extra: { m50, m200 } };
+    const why = s === 1 ? 'Le prix et la MM50 sont au-dessus de la MM200 : la tendance de fond monte (haussier).'
+      : s === -1 ? 'Le prix et la MM50 sont sous la MM200 : la tendance de fond baisse (baissier).'
+      : 'Signaux mélangés entre le prix, la MM50 et la MM200 : pas de tendance claire (neutre).';
+    return { s, v: `${fmt(p, 0)} $`, why: `MM50 ${fmt(m50, 0)} $, MM200 ${fmt(m200, 0)} $. ${why}`, extra: { m50, m200 } };
   } },
   momentum: { block: 'trend', name: 'Variation du prix (90 j)', about: 'Évolution du prix sur 3 mois : mesure la force et le sens du mouvement récent.', f(d, c) {
     const s = d.price?.closes; const dd = pct(last(s), ago(s, 90));
     if (dd == null) return null;
-    return { s: dd > c.move ? 1 : dd < -c.move ? -1 : 0, v: `${sign(dd)}${fmt(dd)} %`, why: `Hausse de plus de ${n(c.move)} % = haussier, baisse de plus de ${n(c.move)} % = baissier` };
+    const sig = dd > c.move ? 1 : dd < -c.move ? -1 : 0;
+    return { s: sig, v: `${sign(dd)}${fmt(dd)} %`, why: `${sig === 1 ? 'Le prix a nettement monté' : sig === -1 ? 'Le prix a nettement baissé' : 'Le prix a peu bougé'} en 3 mois. Règle : plus de ${n(c.move)} % de hausse = haussier, plus de ${n(c.move)} % de baisse = baissier, entre les deux = neutre.` };
   } },
   etf: { block: 'trend', name: 'Flux ETF spot (5 jours)', about: 'Argent qui entre ou sort des ETF bitcoin américains : la demande des investisseurs institutionnels.', f(d, c) {
     const days = d.etf?.days || [];
     if (days.length < 3) return null;
     const sum = days.slice(-5).reduce((a, x) => a + x[1], 0);
     const big = days.slice(-5).filter((x) => x[1] > c.alertDay);
-    return { s: sum > c.bull ? 1 : sum < c.bear ? -1 : 0, v: money(sum),
-      why: `Haussier au-dessus de ${money(c.bull)}, baissier sous ${money(c.bear)}`,
+    const sig = sum > c.bull ? 1 : sum < c.bear ? -1 : 0;
+    return { s: sig, v: money(sum),
+      why: `Total des 5 derniers jours de bourse : ${sum >= 0 ? 'il est entré' : 'il est sorti'} ${fmt(Math.abs(sum), 0)} M$. ${sig === 1 ? 'Forte demande (haussier).' : sig === -1 ? 'Les investisseurs se retirent (baissier).' : 'Flux trop faibles pour donner un signal (neutre).'} Règle : plus de ${money(c.bull)} = haussier, moins de ${money(c.bear)} = baissier.`,
       alert: big.length ? `Gros inflow : ${big.map((x) => `${money(x[1])} le ${x[0]}`).join(', ')}` : null };
   } },
-  funding: { block: 'value', name: 'Funding (moyenne 7 j)', about: 'Frais payés entre acheteurs et vendeurs de contrats perpétuels : positif quand la foule parie à la hausse avec levier.', f(d, c) {
+  funding: { block: 'value', name: 'Funding (moyenne 7 j)', about: "Frais que se paient acheteurs et vendeurs de contrats à levier. Positif : ceux qui parient à la hausse paient, la foule est optimiste. Négatif : ceux qui parient à la baisse paient, la foule est pessimiste.", f(d, c) {
     const b = blendFunding(d.funding);
     if (!b) return null;
-    return { s: b.avg7d < c.bull ? 1 : b.avg7d > c.bear ? -1 : 0, v: `${fmt(b.avg7d, 4)} % / 8 h`,
-      why: `Négatif = shorts en excès (favorable à l'achat), au-dessus de ${n(c.bear)} % = levier long en excès (défavorable). Sources : ${b.names.join(', ')}` };
+    const s = grade(b.avg7d, c.bull, c.bear, c.mid);
+    const st = strength(s);
+    const read = b.avg7d < c.bull ? 'Négatif : les paris à la baisse dominent, souvent proche d\'un point bas'
+      : b.avg7d <= c.mid ? 'Sous le niveau normal : peu de paris à la hausse avec levier'
+      : 'Au-dessus du niveau normal : beaucoup de paris à la hausse avec levier, risque de purge';
+    return { s, v: `${fmt(b.avg7d, 4)} % / 8 h`,
+      why: `${read}${st ? ` (${st === 'pleinement' ? 'pleinement' : st} ${s > 0 ? 'favorable' : 'défavorable'})` : ' (neutre)'}. Repères : ${n(c.mid)} % = normal, 0 % ou moins = favorable, ${n(c.bear)} % ou plus = défavorable. Sources : ${b.names.join(', ')}.` };
   } },
-  oi: { block: 'trend', name: 'Open interest (7 j)', about: 'Montant total des contrats à terme ouverts : mesure le levier en jeu sur le marché.', f(d, c) {
+  oi: { block: 'trend', name: 'Open interest (7 j)', about: "Nombre total de paris (contrats à terme, souvent avec levier) encore ouverts sur le bitcoin. Il dit si de l'argent neuf arrive sur les produits à levier ou s'il en sort.", f(d, c) {
     const s = d.oi?.series, closes = d.price?.closes;
     if (!s || s.length < 8 || !closes) return null;
     const dOi = pct(last(s), ago(s, 7)), dP = pct(last(closes), ago(closes, 7));
     if (dOi == null || dP == null) return null;
     const sig = dOi > c.move ? (dP > 0 ? 1 : -1) : 0;
-    return { s: sig, v: `${sign(dOi)}${fmt(dOi)} %`, why: `Prix ${sign(dP)}${fmt(dP)} % sur 7 j. OI en hausse avec le prix = haussier, contre le prix = baissier, en baisse = neutre` };
+    const now = `Sur 7 jours : contrats ${dOi >= 0 ? '+' : ''}${fmt(dOi)} %, prix ${sign(dP)}${fmt(dP)} %.`;
+    const read = sig === 1 ? 'Des paris s\'ouvrent et le prix monte : de l\'argent neuf pousse le prix à la hausse (haussier).'
+      : sig === -1 ? 'Des paris s\'ouvrent alors que le prix baisse : les vendeurs à découvert renforcent la pression (baissier).'
+      : dOi < -c.move ? 'Des paris se ferment : le levier se purge (liquidations ou prises de profit). Le marché se « nettoie », ce n\'est ni haussier ni baissier (neutre).'
+      : 'Le nombre de paris bouge peu : pas de signal (neutre).';
+    return { s: sig, v: `${sign(dOi)}${fmt(dOi)} %`, why: `${now} ${read}` };
   } },
   dominance: { block: 'trend', name: 'Dominance BTC (30 j)', about: "Part du bitcoin dans la valeur totale des cryptos : monte quand l'argent se concentre sur BTC.", f(d, c) {
     const s = d.dominance?.series, closes = d.price?.closes;
@@ -113,33 +139,47 @@ const RULES = {
     const dd = v - old, dP = pct(last(closes), ago(closes, 30));
     return { s: dd > c.move && dP > 0 ? 1 : 0, v: `${fmt(v)} %`, why: `${sign(dd)}${fmt(dd)} pt sur la période. Contexte plutôt que signal : haussier si dominance et prix montent ensemble` };
   } },
-  mvrv: { block: 'value', name: 'MVRV', about: "Valeur de marché divisée par le prix moyen d'achat des bitcoins détenus : sous 1, le détenteur moyen est en perte.", f(d, c) {
+  mvrv: { block: 'value', name: 'MVRV', about: "Prix actuel divisé par le prix moyen auquel les bitcoins existants ont été achetés. Sous 1, le détenteur moyen est en perte : historiquement une zone d'achat.", f(d, c) {
     const v = d.mvrv?.value; if (v == null) return null;
-    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `Sous ${n(c.bull)} = prix sous le coût moyen des détenteurs (favorable), au-dessus de ${n(c.bear)} = surchauffe` };
+    const s = grade(v, c.bull, c.bear, c.mid);
+    const read = v < c.bull ? 'Prix sous le coût moyen des détenteurs : zone basse historique'
+      : v < c.mid ? 'Prix assez proche du coût moyen des détenteurs : plutôt bon marché'
+      : v < c.bear ? 'Prix nettement au-dessus du coût moyen : plutôt cher' : 'Prix très au-dessus du coût moyen : surchauffe';
+    return { s, v: fmt(v, 2), why: `${read}. Repères : ${n(c.bull)} ou moins = très favorable, ${n(c.mid)} = normal, ${n(c.bear)} ou plus = très défavorable (l'effet est progressif entre les deux).` };
   } },
   fng: { block: 'value', name: 'Fear & Greed', about: 'Indice de sentiment de 0 (peur extrême) à 100 (avidité extrême), calculé sur volatilité, volumes et réseaux sociaux.', f(d, c) {
     const v = d.fng?.value; if (v == null) return null;
-    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: `${v} (${d.fng.label || ''})`, why: c.bear > 100 ? `Sous ${n(c.bull)} (peur extrême) : rebond fréquent dans le mois. L'avidité n'est pas un signal de vente fiable (backtest)` : `Lecture contrarienne : sous ${n(c.bull)} accumuler, au-dessus de ${n(c.bear)} euphorie` };
+    let s = grade(v, c.bull, c.bear, c.mid); // la peur (valeur basse) est favorable
+    if (c.bear > 100) s = Math.max(0, s);
+    const read = v < c.bull ? 'Peur extrême : historiquement suivie d\'un rebond dans le mois' : v < c.mid ? 'Peur : la foule hésite, plutôt favorable pour acheter' : 'Optimisme : pas de signal d\'achat';
+    return { s, v: `${v} (${d.fng.label || ''})`, why: `${read}. Repères : sous ${n(c.bull)} = très favorable, ${n(c.mid)} = neutre${c.bear > 100 ? ". L'avidité n'est pas un signal de vente fiable (test sur le passé), elle compte donc pour neutre" : `, au-dessus de ${n(c.bear)} = euphorie`}.` };
   } },
-  dollar: { block: 'macro', name: 'Dollar (indice large Fed)', about: 'Force du dollar face aux grandes devises : un dollar faible favorise en général les actifs risqués.', f(d) {
+  dollar: { block: 'macro', name: 'Dollar (indice large Fed)', about: 'Force du dollar face aux grandes devises : un dollar faible favorise en général les actifs risqués comme le bitcoin.', f(d) {
     const s = (d.dollar?.series || []).map((x) => x[1]); const m = sma(s, 50);
     if (m == null) return null; const v = s[s.length - 1];
-    return { s: v < m ? 1 : -1, v: fmt(v, 2), why: `MM50 ${fmt(m, 2)} : dollar sous sa moyenne = haussier pour BTC` };
+    return { s: v < m ? 1 : -1, v: fmt(v, 2), why: `Moyenne 50 j : ${fmt(m, 2)}. ${v < m ? 'Le dollar est sous sa moyenne, il faiblit : favorable au bitcoin (haussier).' : 'Le dollar est au-dessus de sa moyenne, il se renforce : défavorable au bitcoin (baissier).'}` };
   } },
-  us10y: { block: 'macro', name: 'Taux US 10 ans (30 j)', about: 'Rendement des obligations américaines à 10 ans : des taux en baisse rendent les actifs sans rendement plus attractifs.', f(d, c) {
+  us10y: { block: 'macro', name: 'Taux US 10 ans (30 j)', about: "Taux d'intérêt des obligations américaines à 10 ans. Ce qui compte ici, c'est le sens : des taux qui baissent rendent les placements « sans risque » moins intéressants, l'argent va plus volontiers vers les actifs risqués comme le bitcoin.", f(d, c) {
     const s = d.us10y?.series; const v = last(s), o = ago(s, 30);
     if (v == null || o == null) return null; const dd = v - o;
-    return { s: dd < 0 ? 1 : dd > c.bear ? -1 : 0, v: `${fmt(v, 2)} %`, why: `${sign(dd)}${fmt(dd, 2)} pt sur 30 j. Baisse = haussier, hausse > ${n(c.bear)} pt = baissier` };
+    const sig = dd < -c.bull ? 1 : dd > c.bear ? -1 : 0;
+    const high = v >= 4, low = v <= 3;
+    const lvl = high ? 'Niveau élevé (au-dessus de 4 %) : un frein de fond pour les actifs risqués.' : low ? 'Niveau bas (sous 3 %) : un soutien de fond pour les actifs risqués.' : 'Niveau moyen (entre 3 et 4 %).';
+    const dir = sig === 1 ? 'les taux baissent, ce qui soulage le marché (haussier)'
+      : sig === -1 ? 'les taux montent nettement, ce qui pèse sur le marché (baissier)' : 'les taux bougent peu (neutre)';
+    const but = (high && sig === 1) || (low && sig === -1) ? 'Mais le signal juge la direction, pas le niveau' : 'Le signal juge la direction, pas le niveau';
+    return { s: sig, v: `${fmt(v, 2)} %`, why: `${lvl} ${but} : ${sign(dd)}${fmt(dd, 2)} pt en 30 jours, ${dir}. Règle : baisse de plus de ${n(c.bull)} pt = haussier, hausse de plus de ${n(c.bear)} pt = baissier.` };
   } },
-  stables: { block: 'macro', name: 'Offre de stablecoins (30 j)', about: 'Total des stablecoins en circulation : de la liquidité prête à acheter des cryptos.', f(d, c) {
+  stables: { block: 'macro', name: 'Offre de stablecoins (30 j)', about: 'Total des stablecoins (dollars numériques) en circulation : de la liquidité prête à acheter des cryptos.', f(d, c) {
     const s = d.stables?.series; const dd = pct(last(s), ago(s, 30));
     if (dd == null) return null;
-    return { s: dd > c.move ? 1 : dd < -c.move ? -1 : 0, v: `${fmt(last(s) / 1e9, 0)} Md$`, why: `${sign(dd)}${fmt(dd)} % sur 30 j : liquidité qui arrive ou qui sort` };
+    const sig = dd > c.move ? 1 : dd < -c.move ? -1 : 0;
+    return { s: sig, v: `${fmt(last(s) / 1e9, 0)} Md$`, why: `${sign(dd)}${fmt(dd)} % en 30 jours. ${sig === 1 ? 'De la liquidité arrive sur le marché crypto (haussier).' : sig === -1 ? 'De la liquidité quitte le marché crypto (baissier).' : 'Stable : pas de signal (neutre).'} Règle : variation de plus de ±${n(c.move)} %.` };
   } },
-  m2: { block: 'macro', name: 'Masse monétaire M2 US (3 mois)', about: 'Masse monétaire américaine : sa hausse accompagne souvent celle des actifs risqués.', f(d) {
+  m2: { block: 'macro', name: 'Masse monétaire M2 US (3 mois)', about: "Quantité d'argent en circulation aux États-Unis : sa hausse accompagne souvent celle des actifs risqués.", f(d) {
     const s = d.m2?.series; const dd = pct(last(s), ago(s, 89));
     if (dd == null) return null;
-    return { s: dd > 0 ? 1 : dd < 0 ? -1 : 0, v: `${sign(dd)}${fmt(dd)} %`, why: `Dernier point ${s[s.length - 1][0]}. Hausse = liquidité mondiale en expansion` };
+    return { s: dd > 0 ? 1 : dd < 0 ? -1 : 0, v: `${sign(dd)}${fmt(dd)} %`, why: `Variation sur 3 mois, dernier chiffre publié : ${s[s.length - 1][0]}. ${dd > 0 ? "La quantité d'argent augmente (haussier)." : dd < 0 ? "La quantité d'argent diminue (baissier)." : 'Inchangée (neutre).'}` };
   } },
   fedrate: { block: 'macro', name: 'Taux directeur Fed (6 mois)', about: "Taux auquel la Fed prête aux banques : plus il est bas, moins l'argent coûte cher et plus il va vers les actifs risqués.", f(d) {
     const s = d.fedrate?.series; if (!s?.length) return null;
