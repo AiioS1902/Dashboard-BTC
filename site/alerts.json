@@ -7,9 +7,7 @@
   "mvrvBas": true,
   "mstrJour": "2026-12-14",
   "ibitJour": "2026-12-11",
-  "murs": {
-   "bid:44000": true
-  },
+  "murs": {},
   "fedJour": "2026-12-10",
   "liquidite": "Mixte"
  },
@@ -39,5 +37,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-15T05:41:57.271Z"
+ "updated": "2026-12-15T06:58:15.918Z"
 }
