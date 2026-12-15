@@ -25,6 +25,34 @@ const d = {
   premium: { pct: -0.03 },
   dvol: { value: 58.2 },
   bgeo: { date: '2026-12-11', nupl: -0.08, mvrvz: -0.35, puell: 0.62, sopr: 0.97 },
+  ...(() => {
+    // Planchers (simulés) : prix réalisé, coût de production, Hash Ribbons, Puell sur 3 ans
+    const n = 1095, px = walk(n, 46809, 0.035, -0.0004), fs = [], ms = [], pu = [];
+    for (let i = 0; i < n; i++) {
+      const dt = px[i][0], t = i / n, rp = 30000 + 23000 * Math.min(1, t * 1.3) - 1500 * Math.max(0, t - 0.95) * 20;
+      fs.push([dt, Math.round(px[i][1]), Math.round(rp)]);
+      const h = 450 + 520 * t - (t > 0.93 ? (t - 0.93) * 1200 : 0);
+      ms.push([dt, Math.round(h * 10) / 10, Math.round((h + (t > 0.93 ? 30 : -8)) * 10) / 10, Math.round(h * 1e6 * (32 - 11 * t) * 24 / 1000 * 0.05 / (t < 0.33 ? 900 : 450)), Math.round(px[i][1]), Math.round(h * 1e6 * (26 - 9 * t) * 24 / 1000 * 0.04 / (t < 0.33 ? 900 : 450))]);
+      pu.push([dt, Math.round((0.6 + 0.8 * Math.sin(t * 9) ** 2) * 100) / 100]);
+    }
+    return {
+      floors: { source: 'Coin Metrics (exemple)', series: fs, long: fs.map((x, i) => [x[0], x[1], x[2], ms[i][3], ms[i][5]]),
+        test: { bottoms: [{ name: '2015', date: '2015-01-14', price: 176 }, { name: '2018', date: '2018-12-15', price: 3185 }, { name: '2022', date: '2022-11-21', price: 15758 }], best: 'full', floors: [
+          { id: 'realized', name: 'Prix réalisé', gaps: [-43.6, -31, -24.6], meanAbs: 33.1, touched: 3, daysBelowPct: 12 },
+          { id: 'avg', name: 'Coût électrique, mineur moyen', gaps: [60, 23, 43], meanAbs: 42, touched: 0, daysBelowPct: 2 },
+          { id: 'full', name: 'Coût complet, mineur moyen', gaps: [12, -14, 0.5], meanAbs: 8.8, touched: 2, daysBelowPct: 9 },
+          { id: 'best', name: 'Coût électrique, mineurs les plus efficaces', gaps: [120, 110, 160], meanAbs: 130, touched: 0, daysBelowPct: 0 }] },
+        episodes: [
+        { start: '2014-12-14', end: '2015-10-09', ongoing: false, days: 300, daysBelow: 250, lowPct: -41.5, lowDate: '2015-01-14', lowPrice: 178 },
+        { start: '2018-11-19', end: '2019-04-02', ongoing: false, days: 135, daysBelow: 130, lowPct: -30.4, lowDate: '2018-12-15', lowPrice: 3236 },
+        { start: '2020-03-12', end: '2020-03-23', ongoing: false, days: 12, daysBelow: 10, lowPct: -27.1, lowDate: '2020-03-12', lowPrice: 4858 },
+        { start: '2022-06-13', end: '2023-01-13', ongoing: false, days: 215, daysBelow: 170, lowPct: -25.6, lowDate: '2022-11-21', lowPrice: 15782 },
+        { start: '2026-12-07', end: '2026-12-11', ongoing: true, days: 5, daysBelow: 5, lowPct: -17.2, lowDate: '2026-12-05', lowPrice: 42100 },
+      ] },
+      miners: { source: 'Coin Metrics (exemple)', assumptions: { kwh: 0.05, elecShare: 0.7, eff: 20.9, bestKwh: 0.04, bestEff: 17, bestEffTable: [['2024-01-01', 19], ['2026-01-01', 17]], effTable: [['2021-01-01', 45], ['2022-01-01', 38], ['2023-01-01', 32], ['2024-01-01', 28], ['2025-01-01', 24], ['2026-01-01', 21], ['2027-01-01', 19]] }, series: ms },
+      puell: { source: 'Coin Metrics (exemple)', value: 0.62, date: '2026-12-10', series: pu },
+    };
+  })(),
   errors: [], binanceStatus: "exemple (sur le vrai site : lu depuis ton navigateur)",
 };
 writeFileSync(new URL('./sample.json', import.meta.url), JSON.stringify(d));

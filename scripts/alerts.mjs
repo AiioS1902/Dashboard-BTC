@@ -2,7 +2,7 @@
 // Secrets GitHub : TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID. Sans eux, les alertes sont seulement notées dans site/alerts.json.
 // Usage : node scripts/alerts.mjs
 import { readFile, writeFile } from 'node:fs/promises';
-import { DEFAULTS, blendFunding, money, liquidityRegime } from '../site/score.js';
+import { DEFAULTS, blendFunding, money, liquidityRegime, floorsReading } from '../site/score.js';
 
 const read = (f, def) => readFile(new URL(f, import.meta.url), 'utf8').then(JSON.parse).catch(() => def);
 const cfg = await read('./alerts-config.json', {});
@@ -46,7 +46,7 @@ const fng = d.fng?.value;
 if (fng != null) edge('fngBas', fng < (cfg.fearGreedSous ?? 10), fng >= (cfg.fearGreedRearmement ?? 20), `Fear & Greed à ${fng} : peur extrême. Historiquement, hausse dans le mois suivant 3 fois sur 4`);
 const mv = d.mvrv?.value;
 if (mv != null) {
-  edge('mvrvBas', mv < (cfg.mvrvSous ?? 1), mv >= (cfg.mvrvSous ?? 1) * 1.05, `MVRV à ${fr(mv, 2)} : prix sous le prix réalisé (coût moyen du marché), zone historique de bas de cycle`);
+  // MVRV sous 1 = prix sous le prix réalisé : alerte dédiée plus bas (section 7)
   edge('mvrvHaut', mv > (cfg.mvrvAuDessus ?? 3.5), mv <= (cfg.mvrvAuDessus ?? 3.5) * 0.95, `MVRV à ${fr(mv, 2)} : marché très cher, zone historique de sommet`);
 }
 const fu = blendFunding(d.funding)?.avg7d;
@@ -104,6 +104,37 @@ const rg = liquidityRegime(d);
 if (rg.label !== 'Indisponible') {
   if (st.liquidite && st.liquidite !== rg.label) msgs.push({ key: 'liquidite', text: `Liquidité macro : passe de ${st.liquidite} à ${rg.label} (taux Fed, bilan, liquidité nette, M2)` });
   st.liquidite = rg.label;
+}
+
+// 7. Planchers historiques : passage sous / au-dessus du prix réalisé et du coût de production, fin de capitulation des mineurs
+// Marge (en %) pour éviter une alerte à chaque petit aller-retour autour du niveau
+const fl = floorsReading(d);
+const pxNow = d.price?.last;
+function cross(key, level, marge, below, above) {
+  if (!level || !pxNow) return;
+  const r = (pxNow / level - 1) * 100;
+  const now = r < -marge ? 'dessous' : r > marge ? 'dessus' : null;
+  if (!now) return;
+  if (st[key] && st[key] !== now) msgs.push({ key, text: now === 'dessous' ? below(r) : above(r) });
+  st[key] = now;
+}
+const rpRow = fl.rows.find((r) => r.id === 'realized'), rpv = d.floors?.series?.at(-1)?.[2];
+const ep = (d.floors?.episodes || []).filter((e) => !e.ongoing && e.days >= 60 && e.start >= '2013');
+// Premier passage : on donne la situation de départ une fois
+if (!st.prixRealise && rpv && pxNow) msgs.push({ key: 'prixRealise', text: `Suivi des planchers activé : BTC (${fr(pxNow)} $) est ${pxNow < rpv ? `${fr((1 - pxNow / rpv) * 100, 1)} % SOUS le` : `${fr((pxNow / rpv - 1) * 100, 1)} % au-dessus du`} prix réalisé (${fr(rpv)} $). Repères de bas de cycle touchés : ${fl.n} sur ${fl.of}. Tu seras prévenu quand il le franchira` });
+cross('prixRealise', rpv, cfg.prixRealiseMargePct ?? 1,
+  (r) => `BTC (${fr(pxNow)} $) passe SOUS le prix réalisé (${fr(rpv)} $, ${fr(r, 1)} %) : le détenteur moyen est en perte. Zone touchée à chaque bas de cycle${ep.length ? ` (par le passé : jusqu'à ${fr(Math.max(...ep.map((e) => -e.lowPct)), 0)} % dessous)` : ''}`,
+  (r) => `BTC (${fr(pxNow)} $) repasse AU-DESSUS du prix réalisé (${fr(rpv)} $, +${fr(r, 1)} %) : le détenteur moyen revient en gain, souvent le signe que le bas de cycle est derrière`);
+const costRow = fl.rows.find((r) => r.id === 'cost');
+cross('coutProduction', costRow?.elec, cfg.coutProductionMargePct ?? 2,
+  (r) => `BTC (${fr(pxNow)} $) passe sous le coût de production estimé des mineurs (électricité ${fr(costRow.elec)} $, ${fr(r, 1)} %) : capitulation des mineurs possible`,
+  (r) => `BTC (${fr(pxNow)} $) repasse au-dessus du coût de production estimé des mineurs (${fr(costRow.elec)} $)`);
+const rib = fl.rows.find((r) => r.id === 'ribbons');
+if (rib?.cross) {
+  if (st.hashRibbons && st.hashRibbons !== rib.cross.dt) msgs.push({ key: 'hashRibbons', text: rib.cross.up
+    ? `Hash Ribbons : fin de la capitulation des mineurs (moyenne 30 j du hashrate repassée au-dessus de la 60 j le ${new Date(rib.cross.dt + 'T12:00').toLocaleDateString('fr-FR')}). Historiquement l'un des meilleurs signaux d'achat`
+    : `Hash Ribbons : début de capitulation des mineurs (hashrate 30 j passé sous la moyenne 60 j le ${new Date(rib.cross.dt + 'T12:00').toLocaleDateString('fr-FR')})` });
+  st.hashRibbons = rib.cross.dt;
 }
 
 // Envoi : un seul message par passage

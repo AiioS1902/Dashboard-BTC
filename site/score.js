@@ -218,7 +218,7 @@ const RULES = {
     return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `Sous ${n(c.bull)} = zone basse, au-dessus de ${n(c.bear)} = sommet de cycle` };
   } },
   puell: { block: 'context', name: 'Puell Multiple', about: 'Revenus quotidiens des mineurs comparés à leur moyenne sur un an.', f(d, c) {
-    const v = d.bgeo?.puell; if (v == null) return null;
+    const v = d.puell?.value ?? d.bgeo?.puell; if (v == null) return null;
     return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `Revenus des mineurs : sous ${n(c.bull)} bas de cycle, au-dessus de ${n(c.bear)} surchauffe` };
   } },
 };
@@ -235,6 +235,90 @@ export function liquidityRegime(data, cfg = DEFAULTS) {
   const ok = rows.filter((r) => r.s != null), sum = ok.reduce((a, r) => a + r.s, 0);
   const label = ok.length < 2 ? 'Indisponible' : sum >= 2 ? 'Expansion' : sum <= -2 ? 'Contraction' : 'Mixte';
   return { rows, sum, n: ok.length, label, s: label === 'Expansion' ? 1 : label === 'Contraction' ? -1 : label === 'Mixte' ? 0 : null };
+}
+
+// ---------- Planchers historiques ----------
+// Repères touchés à chaque bas de cycle : prix réalisé, coût de production des mineurs, Puell Multiple, Hash Ribbons.
+// Affichés seulement : poids 0 dans les deux jauges.
+const dfr = (dt) => new Date(dt + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+const k$ = (v) => `${fmt(v / 1000, 1)} k$`;
+const plural = (x, w) => `${fmt(x, 0)} ${w}${x > 1 ? 's' : ''}`;
+const duree = (days) => (days < 60 ? plural(days, 'jour') : `${fmt(days / 30.4, 0)} mois`);
+export function floorsReading(d) {
+  const p = d.price?.last ?? d.floors?.series?.at(-1)?.[1];
+  const rows = [];
+  // 1. Prix réalisé
+  const fs = d.floors?.series || [];
+  const rp = fs.at(-1)?.[2];
+  if (rp && p) {
+    const gap = (p / rp - 1) * 100;
+    const ep = d.floors.episodes || [];
+    const cur = ep.find((e) => e.ongoing && gap < 0);
+    // Grands bas de cycle depuis 2013 (2015, 2018-19, 2022) : passages d'au moins 2 mois ; 2011-2012 = marché trop petit
+    const past = ep.filter((e) => !e.ongoing && e.days >= 60 && e.start >= '2013');
+    const lows = past.map((e) => -e.lowPct), lens = past.map((e) => e.days);
+    const hist = past.length ? `Lors des ${past.length} grands bas de cycle depuis 2013 (${past.map((e) => e.lowDate.slice(0, 4)).join(', ')}), BTC est resté sous ce prix de ${duree(Math.min(...lens))} à ${duree(Math.max(...lens))}, et il est descendu entre ${fmt(Math.min(...lows), 0)} et ${fmt(Math.max(...lows), 0)} % en dessous au plus bas.` : '';
+    const now = gap < 0
+      ? `BTC (${k$(p)}) est ${fmt(-gap, 1)} % sous le prix réalisé (${k$(rp)}) : le détenteur moyen est en perte.${cur ? ` C'est le cas depuis le ${dfr(cur.start)} (${duree(cur.days)}), au plus bas ${fmt(-cur.lowPct, 0)} % dessous le ${dfr(cur.lowDate)}.` : ''} ${hist} Ce n'est donc pas un plancher exact, mais une zone où acheter en DCA a toujours bien payé à long terme.`
+      : gap < 15
+        ? `BTC (${k$(p)}) n'est que ${fmt(gap, 1)} % au-dessus du prix réalisé (${k$(rp)}) : il s'approche de la zone des bas de cycle. ${hist}`
+        : `BTC (${k$(p)}) est ${fmt(gap, 0)} % au-dessus du prix réalisé (${k$(rp)}) : loin du plancher, le détenteur moyen est en gain. ${hist}`;
+    rows.push({ id: 'realized', name: 'Prix réalisé', touched: gap < 0, s: gap < 0 ? 1 : gap < 15 ? 0.3 : 0,
+      chip: gap < 0 ? 'Sous le plancher' : gap < 15 ? 'Proche' : 'Au-dessus', v: `${fmt(rp, 0)} $`, sub: `prix ${gap >= 0 ? '+' : ''}${fmt(gap, 1)} %`,
+      about: "Prix moyen auquel chaque bitcoin a bougé pour la dernière fois : le prix de revient moyen du marché (prix ÷ MVRV).", why: now, gap });
+  } else rows.push({ id: 'realized', name: 'Prix réalisé', s: null, chip: 'Sans donnée', v: 'indisponible', about: '', why: 'Coin Metrics sans réponse lors de la dernière mise à jour.' });
+  // 2. Coût de production des mineurs
+  const ms = d.miners?.series || [], a = d.miners?.assumptions;
+  const elec = ms.at(-1)?.[3];
+  if (elec && p && a) {
+    const full = elec / a.elecShare, ge = (p / elec - 1) * 100, gf = (p / full - 1) * 100;
+    const best = ms.at(-1)?.[5];
+    const hard = best ? (p < best
+      ? ` Il est même sous le coût des mineurs les plus efficaces (${k$(best)}) : situation extrême, rarement vue.`
+      : ` Les mineurs les plus efficaces produisent encore vers ${k$(best)} (${fmt((1 - best / p) * 100, 0)} % sous le prix actuel) : c'est le plancher « dur », sous lequel presque plus personne ne gagne d'argent.`) : '';
+    const st = p < elec ? 2 : p < full ? 1 : 0;
+    const now = st === 2
+      ? `BTC (${k$(p)}) est sous le seul coût de l'électricité (${k$(elec)}) : beaucoup de mineurs perdent de l'argent sur chaque bitcoin. Les plus fragiles vendent leurs réserves ou éteignent leurs machines. C'est la « capitulation des mineurs », typique des bas de cycle (2015, 2018, 2022).`
+      : st === 1
+        ? `BTC (${k$(p)}) couvre l'électricité (${k$(elec)}) mais pas le coût complet estimé (${k$(full)}) : les mineurs ne gagnent plus d'argent, la pression se renforce sur les moins efficaces.`
+        : `BTC (${k$(p)}) est ${fmt(gf, 0)} % au-dessus du coût complet estimé (${k$(full)}) : les mineurs sont rentables, pas de capitulation en vue.`;
+    rows.push({ id: 'cost', name: 'Coût de production des mineurs', touched: st >= 1, s: st === 2 ? 1 : st === 1 ? 0.5 : 0,
+      chip: st === 2 ? 'Sous le coût' : st === 1 ? 'Mineurs à perte' : 'Mineurs rentables', v: `${fmt(elec, 0)} $`, sub: `mineur moyen, électricité · complet ≈ ${fmt(full, 0)} $${best ? ` · plus efficaces ≈ ${fmt(best, 0)} $` : ''}`,
+      about: `Estimation : hashrate du réseau × ${fmt(a.eff, 0)} J/TH (efficacité moyenne du parc) × ${fmt(a.kwh, 2)} $/kWh, divisé par les BTC minés chaque jour. Coût complet : électricité ≈ ${fmt(a.elecShare * 100, 0)} % du total.`,
+      why: now + hard, gap: ge, elec, full, best });
+  } else rows.push({ id: 'cost', name: 'Coût de production des mineurs', s: null, chip: 'Sans donnée', v: 'indisponible', about: '', why: 'Hashrate indisponible lors de la dernière mise à jour.' });
+  // 3. Puell Multiple
+  const pv = d.puell?.value ?? d.bgeo?.puell;
+  if (pv != null) {
+    const st = pv < 0.5 ? 2 : pv < 0.8 ? 1 : pv > 4 ? -1 : 0;
+    const now = st === 2 ? `À ${fmt(pv, 2)}, les mineurs gagnent moitié moins que leur moyenne de l'année : zone de bottom historique (2015, 2018, 2020, 2022).`
+      : st === 1 ? `À ${fmt(pv, 2)}, les revenus des mineurs sont nettement sous leur moyenne de l'année : on se rapproche de la zone de bottom (sous 0,5).`
+      : st === -1 ? `À ${fmt(pv, 2)}, les mineurs gagnent 4 fois leur moyenne : zone de sommet historique.`
+      : `À ${fmt(pv, 2)}, les revenus des mineurs sont dans la normale : pas de signal.`;
+    rows.push({ id: 'puell', name: 'Puell Multiple', touched: st === 2, s: st === 2 ? 1 : st === 1 ? 0.5 : st === -1 ? -1 : 0,
+      chip: st === 2 ? 'Zone de bottom' : st === 1 ? 'Proche' : st === -1 ? 'Surchauffe' : 'Normal', v: fmt(pv, 2), sub: `source ${d.puell?.source || 'BGeometrics'}`,
+      about: 'Revenus quotidiens des mineurs (en $) divisés par leur moyenne sur un an. Sous 0,5 : bas de cycle ; au-dessus de 4 : sommet.', why: now });
+  } else rows.push({ id: 'puell', name: 'Puell Multiple', s: null, chip: 'Sans donnée', v: 'indisponible', about: '', why: 'Source sans réponse lors de la dernière mise à jour.' });
+  // 4. Hash Ribbons : moyenne 30 j du hashrate contre moyenne 60 j
+  if (ms.length > 2) {
+    const [, m30, m60] = ms.at(-1);
+    let cross = null;
+    for (let i = 1; i < ms.length; i++) if (Math.sign(ms[i][1] - ms[i][2]) !== Math.sign(ms[i - 1][1] - ms[i - 1][2])) cross = { dt: ms[i][0], up: ms[i][1] > ms[i][2] };
+    const capit = m30 < m60;
+    const since = cross ? Math.round((Date.parse(ms.at(-1)[0]) - Date.parse(cross.dt)) / 864e5) : null;
+    const buy = !capit && cross?.up && since <= 45;
+    const now = capit
+      ? `Capitulation des mineurs en cours depuis le ${cross ? dfr(cross.dt) : '–'} : la puissance de calcul baisse (moyenne 30 j sous la 60 j), des machines s'éteignent. Le signal d'achat classique arrive quand la moyenne 30 j repasse au-dessus : la page et Telegram te le diront.`
+      : buy ? `Fin de capitulation le ${dfr(cross.dt)} : la moyenne 30 j est repassée au-dessus de la 60 j. Historiquement l'un des meilleurs moments pour acheter (fin 2018, fin 2022).`
+      : `Pas de capitulation : le hashrate progresse normalement (moyenne 30 j au-dessus de la 60 j${cross ? ` depuis le ${dfr(cross.dt)}` : ''}).`;
+    rows.push({ id: 'ribbons', name: 'Hash Ribbons', touched: capit || buy, s: buy ? 1 : capit ? 0.5 : 0,
+      chip: buy ? "Signal d'achat" : capit ? 'Capitulation' : 'Normal', v: `${fmt(m30, 0)} EH/s`, sub: `MM30 vs MM60 ${fmt(m60, 0)} EH/s (${m30 >= m60 ? '+' : ''}${fmt((m30 / m60 - 1) * 100, 1)} %)`,
+      about: 'Compare la puissance de calcul des mineurs sur 30 et 60 jours : quand la 30 j passe dessous, des mineurs abandonnent ; quand elle repasse au-dessus, la capitulation est finie.',
+      why: now, capit, buy, cross });
+  } else rows.push({ id: 'ribbons', name: 'Hash Ribbons', s: null, chip: 'Sans donnée', v: 'indisponible', about: '', why: 'Hashrate indisponible lors de la dernière mise à jour.' });
+  const ok = rows.filter((r) => r.s != null), n = ok.filter((r) => r.touched).length;
+  const label = ok.length < 2 ? 'Indisponible' : n >= 2 ? 'Zone de plancher' : n === 1 ? "Proche d'un plancher" : 'Loin des planchers';
+  return { rows, n, of: ok.length, label, s: label === 'Zone de plancher' ? 1 : label === "Proche d'un plancher" ? 0.5 : label === 'Indisponible' ? null : 0 };
 }
 
 export function evaluate(data, cfg = DEFAULTS) {
@@ -293,7 +377,10 @@ export function keyLevels(d) {
   if (!p) return { price: null, levels: [] };
   const out = [];
   const add = (name, v, about) => { if (v && isFinite(v)) out.push({ name, v: Math.round(v), about }); };
-  if (d.mvrv?.value) add('Prix réalisé', p / d.mvrv.value, "Prix moyen d'achat de tous les bitcoins en circulation (prix / MVRV)");
+  const rp = d.floors?.series?.at(-1)?.[2] ?? (d.mvrv?.value ? p / d.mvrv.value : null);
+  add('Prix réalisé', rp, "Prix moyen d'achat de tous les bitcoins en circulation (prix / MVRV)");
+  const elec = d.miners?.series?.at(-1)?.[3];
+  add('Coût de production (électricité)', elec, "Coût estimé de l'électricité pour miner un bitcoin : en dessous, les mineurs perdent de l'argent");
   add('MM200', sma(c, 200), 'Moyenne des 200 derniers jours');
   add('MM50', sma(c, 50), 'Moyenne des 50 derniers jours');
   add('Prix moyen Strategy', d.holders?.mstr?.series?.at(-1)?.[2], 'Coût moyen des BTC de Strategy');
