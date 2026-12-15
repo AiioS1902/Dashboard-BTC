@@ -1,4 +1,4 @@
-import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orderLevels, predict, liquidityRegime } from './score.js';
+import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orderLevels, predict, liquidityRegime, floorsReading } from './score.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -81,10 +81,12 @@ function render() {
     ['Prix', data.price?.source || '–'], ['Flux ETF', data.etf?.source || '–'], ['Open interest', data.oi?.source || '–'],
     ['Strategy', data.holders?.mstr ? `${data.holders.mstr.source}, relu le ${data.holders.mstr.fetched}` : '–'], ['IBIT', data.holders?.ibit?.source || '–'],
     ['Liquidité Fed', data.fedbs?.net?.length ? `FRED, dernier point ${data.fedbs.net.at(-1)[0]} (publié chaque jeudi)` : '–'],
+    ['Planchers', [data.floors && `prix réalisé : ${data.floors.source}`, data.miners && `hashrate : ${data.miners.source}`, data.puell && `Puell : ${data.puell.source}`].filter(Boolean).join(' · ') || '–'],
     ['BGeometrics', data.bgeo?.date ? `lu le ${data.bgeo.date} (1 lecture par jour)` : '–'],
   ].map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>`;
   drawPrice();
   renderLiquidity();
+  renderFloors();
   renderBook();
   renderAlerts();
   renderHolders();
@@ -125,6 +127,48 @@ function renderLiquidity() {
   ], tn, from);
 }
 
+// Planchers historiques : prix réalisé, coût de production, Puell, Hash Ribbons
+function renderFloors() {
+  const fl = floorsReading(data);
+  const say = {
+    'Zone de plancher': `Le bitcoin est dans une zone qui a marqué tous les bas de cycle passés. <b>Bon moment pour garder ou renforcer le DCA</b>, sans chercher le point le plus bas : par le passé, le prix a pu rester dans cette zone plusieurs mois et descendre encore de 20 à 40 %.`,
+    "Proche d'un plancher": `Un repère sur ${fl.of} est touché : le marché se rapproche des niveaux de bas de cycle. <b>DCA normal, ordres limites étagés vers ces planchers.</b>`,
+    'Loin des planchers': 'Aucun repère de bas de cycle n\'est touché : le prix est au-dessus des niveaux où le bitcoin a fait ses bottoms. <b>DCA normal.</b>',
+    Indisponible: 'Données pas encore relevées : elles le seront au prochain passage du job.',
+  }[fl.label];
+  $('floorsum').className = `regime ${fl.s == null ? 'sx' : fl.s >= 1 ? 's1' : 's0'}`;
+  $('floorsum').innerHTML = `<div><div class="label">Planchers historiques</div><strong>${esc(fl.label)}</strong></div><p>${say}<br><small>${fl.n} repère${fl.n > 1 ? 's' : ''} touché${fl.n > 1 ? 's' : ''} sur ${fl.of} : ${fl.rows.map((r) => `${esc(r.name.replace(/ des mineurs/, ''))} ${r.s == null ? '?' : r.touched ? '●' : '○'}`).join(' · ')}.</small></p>`;
+  $('floors').innerHTML = fl.rows.map((r) => {
+    const cls = r.s == null ? 'sx' : r.s >= 0.5 ? 's1' : r.s < 0 ? 's-1' : 's0';
+    return `<div class="ind"><div class="top"><h4>${esc(r.name)}</h4><span class="chip ${cls}">${esc(r.chip)}</span></div>
+      <div class="v">${esc(r.v)}</div>${r.sub ? `<p>${esc(r.sub)}</p>` : ''}<p>${esc(r.why)}</p>${r.about ? `<p>${esc(r.about)}</p>` : ''}<p>Poids dans les jauges : 0 (affiché seulement)</p></div>`;
+  }).join('');
+  const from = Date.now() - 3 * 365 * 864e5;
+  const fs = data.floors?.series || [], ms = data.miners?.series || [], share = data.miners?.assumptions?.elecShare || 0.7;
+  const kfmt = (v, full) => (full ? `${fr(v)} $` : `${fr(v / 1000)} k`);
+  lineChart('floorsvg', 'floortip', [
+    { name: 'Prix', color: 'var(--ink)', pts: fs.map((x) => [x[0], x[1]]) },
+    { name: 'Réalisé', color: 'var(--real)', pts: fs.map((x) => [x[0], x[2]]) },
+    { name: 'Électricité', color: 'var(--acc)', pts: ms.map((x) => [x[0], x[3]]) },
+    { name: 'Complet', color: 'var(--ma200)', pts: ms.map((x) => [x[0], Math.round(x[3] / share)]), dash: true },
+  ], kfmt, from);
+  lineChart('ribsvg', 'ribtip', [
+    { name: 'MM30', color: 'var(--acc)', pts: ms.map((x) => [x[0], x[1]]) },
+    { name: 'MM60', color: 'var(--ma200)', pts: ms.map((x) => [x[0], x[2]]) },
+  ], (v) => `${fr(v)} EH/s`, from);
+  const ep = data.floors?.episodes || [];
+  $('floorhist').innerHTML = ep.length ? `<div class="scroll"><table><tr><th>Période</th><th>Durée</th><th>Plus bas sous le prix réalisé</th></tr>${ep.slice().reverse().map((e) => `<tr><td>${new Date(e.start + 'T12:00').toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' })} → ${e.ongoing ? '<b>en cours</b>' : new Date(e.end + 'T12:00').toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' })}</td><td class="nw">${e.days < 60 ? fr(e.days) + ' j' : fr(e.days / 30.4) + ' mois'}</td><td class="nw">${fr(e.lowPct, 0)} % (${fr(e.lowPrice)} $ le ${new Date(e.lowDate + 'T12:00').toLocaleDateString('fr-FR')})</td></tr>`).join('')}</table></div>
+    <p class="note">Calculé chaque jour à partir de l'historique complet de Coin Metrics (prix ÷ MVRV). Deux passages à moins de 30 jours d'écart comptent pour un seul ; les passages de moins de 5 jours sont ignorés.</p>` : '<p class="note">Historique pas encore relevé.</p>';
+  const a = data.miners?.assumptions;
+  $('floorhyp').innerHTML = a ? `<p class="note">Le coût de production n'est pas publié : c'est une estimation, et les études donnent des chiffres différents (en 2026 : environ 78 k$ pour JPMorgan en juin, 88 k$ pour Checkonchain en mars). Calcul utilisé ici :</p>
+    <ul class="note"><li>Électricité consommée par jour = hashrate du réseau (moyenne 7 jours, ${esc(data.miners.source)}) × efficacité moyenne du parc de machines × 24 h.</li>
+    <li>Efficacité moyenne retenue aujourd'hui : <b>${fr(a.eff, 1)} J/TH</b> (machines récentes : 10 à 17 J/TH, anciennes S19 : environ 30 J/TH). Évolution supposée : ${a.effTable.map(([dt, v]) => `${dt.slice(0, 4)} ${v}`).join(', ')} J/TH.</li>
+    <li>Prix de l'électricité : <b>${fr(a.kwh, 2)} $/kWh</b> (tarif industriel moyen, hypothèse de JPMorgan).</li>
+    <li>BTC minés par jour : 144 blocs × récompense (3,125 BTC depuis avril 2024) ; les frais, environ 1 à 2 % des revenus, sont ignorés.</li>
+    <li>Coût complet ≈ électricité ÷ ${fr(a.elecShare, 1)} (machines, locaux et personnel en plus).</li></ul>
+    <p class="note">Hypothèses modifiables dans scripts/fetch-data.mjs (bloc COST).</p>` : '';
+}
+
 // Zones de liquidité : murs d'ordres des carnets, relevés à chaque passage du job
 const exNames = (ex) => Object.entries(ex).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${fr(v, v < 10 ? 1 : 0)}`).join(', ');
 function renderBook() {
@@ -143,7 +187,7 @@ function renderAlerts() {
   const log = alerts?.log || [];
   $('alertlog').innerHTML = `${alerts?.telegramOk ? '<p class="note">Telegram connecté : chaque alerte est envoyée sur ton téléphone.</p>' : '<p class="note">Telegram pas encore connecté : les alertes sont seulement listées ici.</p>'}
     ${log.length ? `<div class="scroll"><table><tr><th>Date</th><th>Alerte</th></tr>${log.slice(0, 15).map((x) => `<tr><td>${new Date(x.at).toLocaleString('fr-FR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(x.text)}</td></tr>`).join('')}</table></div>` : '<p class="note">Aucune alerte pour l\'instant.</p>'}
-    <p class="note">Alertes suivies : changement de zone d'une jauge, flux ETF d'au moins 500 M$ sur un jour, Fear &amp; Greed sous 10, MVRV sous 1 ou au-dessus de 3,5, funding extrême, vente de Strategy ou achat de plus de 10 000 BTC, baisse d'IBIT d'au moins 1 % sur un jour, prix à moins de 2 % d'un mur durable, décision de taux de la Fed, changement du régime de liquidité macro. Seuils réglables dans scripts/alerts-config.json ; une seule alerte tant que la situation ne change pas.</p>`;
+    <p class="note">Alertes suivies : changement de zone d'une jauge, flux ETF d'au moins 500 M$ sur un jour, Fear &amp; Greed sous 10, MVRV au-dessus de 3,5, funding extrême, vente de Strategy ou achat de plus de 10 000 BTC, baisse d'IBIT d'au moins 1 % sur un jour, prix à moins de 2 % d'un mur durable, décision de taux de la Fed, changement du régime de liquidité macro, prix qui passe sous le prix réalisé ou repasse au-dessus, prix sous le coût de production des mineurs, début et fin de capitulation des mineurs (Hash Ribbons). Seuils réglables dans scripts/alerts-config.json ; une seule alerte tant que la situation ne change pas.</p>`;
 }
 
 // Aide au DCA : multiplicateur de la semaine et trois niveaux d'ordres limites
@@ -349,7 +393,7 @@ function renderHolders() {
   $('holdersnote').textContent = "Strategy : historique complet de ses achats. IBIT : nombre de BTC relevé chaque jour sur le site d'iShares (l'historique se construit depuis la mise en ligne) ; prix moyen estimé avec les flux nets cumulés publiés par SoSoValue. Une baisse rapide des BTC détenus signale des ventes ou des retraits massifs.";
 }
 
-const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); renderHistory(); renderLiquidity(); }); ro.observe($('psvg'));
+const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); renderHistory(); renderLiquidity(); renderFloors(); }); ro.observe($('psvg'));
 
 (async () => {
   if (window.SAMPLE_DATA) {

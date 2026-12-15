@@ -11,5 +11,7 @@
   "achatStrategyMinBtc": 10000,
   "venteIbitPct": 1,
   "zoneLiquiditeEcartPct": 2,
-  "zoneLiquiditeMinPassages": 6
+  "zoneLiquiditeMinPassages": 6,
+  "prixRealiseMargePct": 1,
+  "coutProductionMargePct": 2
 }

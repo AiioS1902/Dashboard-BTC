@@ -136,6 +136,94 @@ d.dvol = await step('DVOL Deribit', async () => {
   return { value: j.result.data.at(-1)[4] };
 });
 
+// Planchers historiques : prix réalisé (prix / MVRV), coût de production des mineurs, Puell Multiple, Hash Ribbons.
+// Coin Metrics Community (gratuit, sans clé). Chaque groupe de métriques est lu à part : si l'une n'est pas
+// dans l'offre gratuite, les autres passent quand même. Secours hashrate : mempool.space (3 ans).
+const cm = async (metrics, start) => {
+  const j = await get(`https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=${metrics}&frequency=1d&start_time=${start}&page_size=10000`);
+  return j.data.map((x) => ({ ...x, time: x.time.slice(0, 10) }));
+};
+const FLOOR_FROM = day(Date.now() - 3 * 365 * 864e5);
+// Hypothèses du coût de production : efficacité moyenne du parc de machines (J/TH, interpolée entre ces dates)
+// et prix de l'électricité. Réglables ici ; elles sont affichées sur la page.
+const COST = {
+  kwh: 0.05, // $/kWh : tarif industriel moyen retenu par JPMorgan et la plupart des modèles publics
+  elecShare: 0.7, // l'électricité ≈ 70 % du coût complet (machines, locaux, personnel en plus)
+  eff: [['2021-01-01', 45], ['2022-01-01', 38], ['2023-01-01', 32], ['2024-01-01', 28], ['2025-01-01', 24], ['2026-01-01', 21], ['2027-01-01', 19]],
+};
+const effAt = (dt) => {
+  const e = COST.eff, t = Date.parse(dt);
+  if (t <= Date.parse(e[0][0])) return e[0][1];
+  for (let i = 1; i < e.length; i++) {
+    const [d0, v0] = e[i - 1], [d1, v1] = e[i];
+    if (t <= Date.parse(d1)) return v0 + ((v1 - v0) * (t - Date.parse(d0))) / (Date.parse(d1) - Date.parse(d0));
+  }
+  return e.at(-1)[1];
+};
+// Récompense de bloc (BTC) : divisée par deux à chaque halving
+const subsidyAt = (dt) => (dt < '2012-11-28' ? 50 : dt < '2016-07-09' ? 25 : dt < '2020-05-11' ? 12.5 : dt < '2024-04-20' ? 6.25 : dt < '2028-04-01' ? 3.125 : 1.5625);
+const smaS = (vals, n) => vals.map((_, i) => (i + 1 >= n ? vals.slice(i + 1 - n, i + 1).reduce((a, b) => a + b, 0) / n : null));
+d.floors = await step('Planchers (prix réalisé)', async () => {
+  const rows = (await cm('PriceUSD,CapMVRVCur', '2011-01-01')).filter((x) => +x.PriceUSD > 0 && +x.CapMVRVCur > 0);
+  const all = rows.map((x) => [x.time, +x.PriceUSD, +x.PriceUSD / +x.CapMVRVCur]);
+  // Passages sous le prix réalisé depuis 2011 (deux passages à moins de 30 jours d'écart = un seul épisode)
+  const ep = [];
+  for (const [dt, p, rp] of all) {
+    const r = p / rp - 1;
+    if (r < 0) {
+      const cur = ep.at(-1);
+      if (cur && (cur.open || Date.parse(dt) - Date.parse(cur.end) <= 30 * 864e5)) {
+        cur.open = true; cur.end = dt; cur.days++;
+        if (r < cur.low) Object.assign(cur, { low: r, lowDate: dt, lowPrice: p });
+      } else ep.push({ start: dt, end: dt, days: 1, low: r, lowDate: dt, lowPrice: p, open: true });
+    } else if (ep.length) ep.at(-1).open = false;
+  }
+  const lastDt = all.at(-1)[0];
+  return {
+    source: 'Coin Metrics Community',
+    series: all.filter((x) => x[0] >= FLOOR_FROM).map(([dt, p, rp]) => [dt, Math.round(p), Math.round(rp)]),
+    episodes: ep.filter((e) => e.days >= 5 || e.end === lastDt).map((e) => ({
+      start: e.start, end: e.end, ongoing: e.end === lastDt, days: Math.round((Date.parse(e.end) - Date.parse(e.start)) / 864e5) + 1,
+      daysBelow: e.days, lowPct: Math.round(e.low * 1000) / 10, lowDate: e.lowDate, lowPrice: Math.round(e.lowPrice),
+    })),
+  };
+});
+// Hashrate quotidien sur 3 ans + 1 an (moyennes) : Coin Metrics, sinon mempool.space. Ramené en TH/s.
+const hashDaily = await step('Hashrate Coin Metrics', async () => {
+  const rows = (await cm('HashRate', day(Date.now() - 4 * 365 * 864e5))).filter((x) => +x.HashRate > 0).map((x) => [x.time, +x.HashRate]);
+  if (rows.length < 400) throw new Error('historique trop court');
+  return { source: 'Coin Metrics', rows };
+}) || await step('Hashrate mempool 3 ans', async () => {
+  const j = await get('https://mempool.space/api/v1/mining/hashrate/3y');
+  return { source: 'mempool.space', rows: j.hashrates.map((x) => [day(x.timestamp * 1000), x.avgHashrate]) };
+});
+if (hashDaily) {
+  // Unité selon l'ordre de grandeur (le réseau est autour de 10^9 TH/s en 2026)
+  const k = 10 ** (3 * Math.round(Math.log10(9e8 / hashDaily.rows.at(-1)[1]) / 3));
+  const rows = hashDaily.rows.map(([dt, v]) => [dt, v * k]);
+  const vals = rows.map((x) => x[1]), m7 = smaS(vals, 7), m30 = smaS(vals, 30), m60 = smaS(vals, 60);
+  const price = new Map((d.floors?.series || []).map((x) => [x[0], x[1]]));
+  d.miners = {
+    source: hashDaily.source,
+    assumptions: { kwh: COST.kwh, elecShare: COST.elecShare, eff: Math.round(effAt(today) * 10) / 10, effTable: COST.eff },
+    // [date, MM30 EH/s, MM60 EH/s, coût électrique $/BTC, prix]
+    series: rows.map(([dt], i) => {
+      if (dt < FLOOR_FROM || m60[i] == null) return null;
+      const kwhDay = (m7[i] * effAt(dt) * 24) / 1000; // TH/s × J/TH = W ; × 24 h = Wh ; / 1000 = kWh
+      const btcDay = 144 * subsidyAt(dt);
+      return [dt, Math.round(m30[i] / 1e6 * 10) / 10, Math.round(m60[i] / 1e6 * 10) / 10, Math.round((kwhDay * COST.kwh) / btcDay), price.get(dt) ?? null];
+    }).filter(Boolean),
+  };
+}
+// Puell Multiple : émission quotidienne en $ divisée par sa moyenne sur 365 jours (Coin Metrics), secours BGeometrics
+d.puell = await step('Puell Coin Metrics', async () => {
+  const rows = (await cm('IssTotUSD', day(Date.now() - 4 * 365 * 864e5))).filter((x) => +x.IssTotUSD > 0);
+  const vals = rows.map((x) => +x.IssTotUSD), m = smaS(vals, 365);
+  const s = rows.map((x, i) => (m[i] && x.time >= FLOOR_FROM ? [x.time, Math.round((vals[i] / m[i]) * 1000) / 1000] : null)).filter(Boolean);
+  if (!s.length) throw new Error('historique trop court');
+  return { source: 'Coin Metrics', value: s.at(-1)[1], date: s.at(-1)[0], series: s };
+});
+
 // BGeometrics : gratuit sans clé mais 15 appels par jour -> une lecture par jour
 if (prev.bgeo?.date === today) d.bgeo = prev.bgeo;
 else d.bgeo = await step('BGeometrics', async () => {
@@ -148,6 +236,8 @@ else d.bgeo = await step('BGeometrics', async () => {
   }
   return out;
 }) || prev.bgeo || null;
+
+if (!d.puell && d.bgeo?.puell != null) d.puell = { source: 'BGeometrics', value: d.bgeo.puell, date: d.bgeo.date, series: [] };
 
 // Gros détenteurs : Strategy (MSTR) et l'ETF IBIT de BlackRock
 const soso = (path) => get(`https://openapi.sosovalue.com/openapi/v1${path}`, { headers: { 'x-soso-api-key': process.env.SOSOVALUE_API_KEY } })

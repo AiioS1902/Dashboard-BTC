@@ -1,0 +1,37 @@
+name: Test des sources (branche de travail)
+# Lance la collecte sur une branche claude/** sans rien publier ni enregistrer :
+# sert à vérifier les nouvelles sources depuis les serveurs de GitHub avant de fusionner.
+on:
+  push:
+    branches: ['claude/**']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6.0.3
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Lire les sources
+        run: node scripts/fetch-data.mjs
+      - name: Alertes (sans Telegram)
+        run: node scripts/alerts.mjs
+      - name: Résumé des planchers
+        run: |
+          node --input-type=module -e "
+          import { readFileSync } from 'node:fs';
+          import { floorsReading } from './site/score.js';
+          const d = JSON.parse(readFileSync('site/data.json', 'utf8'));
+          const a = JSON.parse(readFileSync('site/alerts.json', 'utf8'));
+          console.log('Erreurs :', JSON.stringify(d.errors));
+          console.log('floors :', d.floors?.source, d.floors?.series?.length, 'points, dernier', JSON.stringify(d.floors?.series?.at(-1)));
+          console.log('episodes :', JSON.stringify(d.floors?.episodes));
+          console.log('miners :', d.miners?.source, d.miners?.series?.length, JSON.stringify(d.miners?.series?.at(-1)), JSON.stringify(d.miners?.assumptions?.eff));
+          console.log('puell :', JSON.stringify({ ...d.puell, series: d.puell?.series?.length }));
+          const f = floorsReading(d);
+          console.log('Lecture :', f.label, f.n + '/' + f.of);
+          for (const r of f.rows) console.log('-', r.name, '|', r.chip, '|', r.v, '|', r.sub, '|', r.why);
+          console.log('Alertes :', JSON.stringify(a.log.slice(0, 5).map((x) => x.text)));
+          console.log('Taille data.json :', readFileSync('site/data.json').length);
+          "
