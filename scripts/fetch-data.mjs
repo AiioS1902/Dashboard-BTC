@@ -65,6 +65,20 @@ d.funding.Hyperliquid = await step('Funding Hyperliquid', async () => {
   const rates = hist7.map((x) => +x.fundingRate * 100 * 8); // horaire -> 8 h
   return { avg7d: rates.reduce((a, b) => a + b, 0) / rates.length, last: +ctx[i].funding * 800, oiUsd: +ctx[i].openInterest * +ctx[i].markPx };
 });
+// Kraken Futures (agréé en Europe) : funding horaire du perpétuel PF_XBTUSD, ramené à 8 h comme les autres
+d.funding.Kraken = await step('Funding Kraken Futures', async () => {
+  const [h, t] = await Promise.all([
+    get('https://futures.kraken.com/derivatives/api/v3/historical-funding-rates?symbol=PF_XBTUSD'),
+    get('https://futures.kraken.com/derivatives/api/v3/tickers/PF_XBTUSD'),
+  ]);
+  const since = Date.now() - 7 * 864e5;
+  const rows = (h.rates || []).filter((x) => Date.parse(x.timestamp) >= since);
+  if (!rows.length) throw new Error('pas de funding sur 7 jours');
+  if (process.env.DEBUG_SOURCES) console.log('Kraken funding brut', JSON.stringify(rows.slice(-3)), JSON.stringify(t.ticker || t).slice(0, 400));
+  const rates = rows.map((x) => +x.relativeFundingRate * 100 * 8); // horaire -> 8 h
+  const tk = t.ticker || {};
+  return { avg7d: rates.reduce((a, b) => a + b, 0) / rates.length, last: rates.at(-1), oiUsd: +tk.openInterest * +tk.markPrice || null };
+});
 d.oi = await step('Open interest OKX (historique)', async () => {
   const j = await get('https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-volume?ccy=BTC&period=1D');
   return { source: 'OKX (tous contrats BTC)', series: j.data.map((r) => [day(+r[0]), +r[1]]).reverse().slice(-60) };
@@ -131,10 +145,7 @@ d.premium = await step('Prime Coinbase', async () => {
   ]);
   return { pct: (+cb.price / +okx.data[0].last - 1) * 100 };
 });
-d.dvol = await step('DVOL Deribit', async () => {
-  const j = await get(`https://www.deribit.com/api/v2/public/get_volatility_index_data?currency=BTC&resolution=1D&start_timestamp=${Date.now() - 10 * 864e5}&end_timestamp=${Date.now()}`);
-  return { value: j.result.data.at(-1)[4] };
-});
+// DVOL (Deribit) retiré le 16/12/2026 : Deribit n'est pas agréé MiCA. Volatilité 30 j calculée sur les prix Kraken (score.js).
 
 // Planchers historiques : prix réalisé (prix / MVRV), coût de production des mineurs, Puell Multiple, Hash Ribbons.
 // Coin Metrics Community (gratuit, sans clé). Chaque groupe de métriques est lu à part : si l'une n'est pas
@@ -173,11 +184,16 @@ const subsidyAt = (dt) => (dt < '2012-11-28' ? 50 : dt < '2016-07-09' ? 25 : dt 
 // Coût électrique d'un BTC : hashrate (TH/s) × J/TH = W ; × 24 h / 1000 = kWh par jour ; × $/kWh ; ÷ BTC minés par jour
 const elecCost = (dt, hTH, eff, kwh) => Math.round(((hTH * eff * 24) / 1000) * kwh / (144 * subsidyAt(dt)));
 const smaS = (vals, n) => vals.map((_, i) => (i + 1 >= n ? vals.slice(i + 1 - n, i + 1).reduce((a, b) => a + b, 0) / n : null));
-let realizedAll = null;
+let realizedAll = null, wmaAll = null;
 d.floors = await step('Planchers (prix réalisé)', async () => {
   const rows = (await cm('PriceUSD,CapMVRVCur', '2011-01-01')).filter((x) => +x.PriceUSD > 0 && +x.CapMVRVCur > 0);
   const all = rows.map((x) => [x.time, +x.PriceUSD, +x.PriceUSD / +x.CapMVRVCur]);
   realizedAll = all;
+  // MM 200 semaines (1 400 jours) : plancher touché ou approché à chaque bas de cycle
+  let sum = 0; const wma = new Map();
+  all.forEach(([dt, p], i) => { sum += p; if (i >= 1400) sum -= all[i - 1400][1]; if (i >= 1399) wma.set(dt, Math.round(sum / 1400)); });
+  wmaAll = wma;
+  d.wma200 = wma.size ? { value: [...wma.values()].at(-1), date: all.at(-1)[0], source: 'Coin Metrics' } : null;
   // Passages sous le prix réalisé depuis 2011 (deux passages à moins de 30 jours d'écart = un seul épisode)
   const ep = [];
   for (const [dt, p, rp] of all) {
@@ -227,10 +243,10 @@ if (hashDaily) {
       return [dt, Math.round(m30[i] / 1e6 * 10) / 10, Math.round(m60[i] / 1e6 * 10) / 10, avg, price.get(dt) ?? null, best];
     }).filter(Boolean),
   };
-  // Vision longue (depuis mi-2014, échelle log) : [date, prix, prix réalisé, coût moyen, coût efficaces].
+  // Vision longue (depuis mi-2014, échelle log) : [date, prix, prix réalisé, coût moyen, coût efficaces, MM 200 semaines].
   // Avant les 3 dernières années : un point par semaine, le jour le plus bas (pour ne pas lisser les bottoms).
   if (realizedAll) {
-    const pts = realizedAll.filter((x) => x[0] >= LONG_FROM && costs.get(x[0])).map(([dt, p, rp]) => [dt, Math.round(p), Math.round(rp), ...costs.get(dt)]);
+    const pts = realizedAll.filter((x) => x[0] >= LONG_FROM && costs.get(x[0])).map(([dt, p, rp]) => [dt, Math.round(p), Math.round(rp), ...costs.get(dt), wmaAll?.get(dt) ?? null]);
     const weeks = new Map();
     for (const x of pts) {
       if (x[0] >= FLOOR_FROM) continue;
@@ -242,7 +258,7 @@ if (hashDaily) {
     // Pour chaque bear, on prend la clôture la plus basse, et on mesure l'écart entre ce prix et chaque plancher ce jour-là.
     const BEARS = [['2015', '2014-12-01', '2015-09-30'], ['2018', '2018-11-01', '2019-02-28'], ['2022', '2022-06-01', '2023-01-31']];
     const FLOORS = [['realized', 'Prix réalisé', (x) => x[2]], ['avg', 'Coût électrique, mineur moyen', (x) => x[3]],
-      ['full', 'Coût complet, mineur moyen', (x) => x[3] / COST.elecShare], ['best', 'Coût électrique, mineurs les plus efficaces', (x) => x[4]]];
+      ['full', 'Coût complet, mineur moyen', (x) => x[3] / COST.elecShare], ['best', 'Coût électrique, mineurs les plus efficaces', (x) => x[4]], ['wma', 'MM 200 semaines', (x) => x[5]]];
     const bottoms = BEARS.map(([name, a, b]) => {
       const w = pts.filter((x) => x[0] >= a && x[0] <= b);
       return w.length ? { name, ...w.reduce((m, x) => (x[1] < m.x[1] ? { x } : m), { x: w[0] }) } : null;
@@ -271,14 +287,15 @@ d.puell = await step('Puell Coin Metrics', async () => {
 });
 
 // BGeometrics : gratuit sans clé mais 15 appels par jour -> une lecture par jour
-if (prev.bgeo?.date === today) d.bgeo = prev.bgeo;
+if (prev.bgeo?.date === today && !process.env.FORCE_BGEO) d.bgeo = prev.bgeo;
 else d.bgeo = await step('BGeometrics', async () => {
   const out = { date: today };
-  for (const [k, path] of [['nupl', 'nupl'], ['mvrvz', 'mvrv-zscore'], ['puell', 'puell-multiple'], ['sopr', 'sopr']]) {
-    let j = await get(`https://bitcoin-data.com/v1/${path}/last`).catch(() => null);
-    if (!j) j = await get(`https://bitcoin-data.com/v1/${path}`).then((a) => a.at(-1));
-    const v = Object.entries(j).find(([kk, vv]) => !['d', 'unixTs', 'time'].includes(kk) && !isNaN(+vv));
-    out[k] = v ? +v[1] : null;
+  for (const [k, path] of [['nupl', 'nupl'], ['mvrvz', 'mvrv-zscore'], ['puell', 'puell-multiple'], ['sopr', 'sopr'], ['sth', 'sth-realized-price']]) {
+    // Une métrique en échec ne bloque pas les autres
+    const j = await get(`https://bitcoin-data.com/v1/${path}/last`).catch((e) => { console.error(`✗ BGeometrics ${path}: ${e.message}`); return null; });
+    if (process.env.DEBUG_SOURCES) console.log('BGeometrics', path, JSON.stringify(j));
+    const v = j && Object.entries(j).find(([kk, vv]) => !['d', 'unixTs', 'time'].includes(kk) && !isNaN(+vv));
+    out[k] = v ? +v[1] : (prev.bgeo?.[k] ?? null);
   }
   return out;
 }) || prev.bgeo || null;
