@@ -134,10 +134,7 @@ d.stables = await step('Stablecoins DefiLlama', async () => {
   return { series: j.slice(-120).map((x) => [day(+x.date * 1000), +x.totalCirculatingUSD.peggedUSD]) };
 });
 
-d.hashrate = await step('Hashrate mempool', async () => {
-  const j = await get('https://mempool.space/api/v1/mining/hashrate/3m');
-  return { series: j.hashrates.map((x) => [day(x.timestamp * 1000), x.avgHashrate]), difficulty: j.currentDifficulty };
-});
+// Hashrate seul (mempool) retiré le 16/12/2026 : doublon des Hash Ribbons (bloc Planchers).
 d.premium = await step('Prime Coinbase', async () => {
   const [cb, okx] = await Promise.all([
     get('https://api.exchange.coinbase.com/products/BTC-USD/ticker'),
@@ -296,6 +293,8 @@ else d.bgeo = await step('BGeometrics', async () => {
     if (process.env.DEBUG_SOURCES) console.log('BGeometrics', path, JSON.stringify(j));
     const v = j && Object.entries(j).find(([kk, vv]) => !['d', 'unixTs', 'time'].includes(kk) && !isNaN(+vv));
     out[k] = v ? +v[1] : (prev.bgeo?.[k] ?? null);
+    // Offre gratuite : données décalées de 7 jours (« delayed »). On garde la vraie date de la donnée.
+    if (v && j.d && (!out.asOf || j.d < out.asOf)) out.asOf = j.d;
   }
   return out;
 }) || prev.bgeo || null;

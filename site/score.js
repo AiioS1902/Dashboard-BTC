@@ -7,9 +7,10 @@
 // « tendance baissière » ET « opportunité forte ».
 
 export const BLOCKS = [
-  { id: 'trend', gauge: 'dir', name: 'Tendance', dca: 'Le marché monte ou baisse : rythme des achats et placement des ordres spot' },
+  { id: 'trend', gauge: 'dir', name: 'Tendance', dca: "Le marché monte ou baisse en ce moment : sert à placer les ordres spot, pas à prévoir l'avenir" },
   { id: 'macro', gauge: 'dir', name: 'Macro et liquidité', dca: 'Le vent de fond, lent' },
   { id: 'value', gauge: 'opp', name: "Opportunité d'achat", dca: "Le prix est cher ou bon marché, la foule a peur ou est euphorique : renforcer le DCA quand c'est favorable" },
+  { id: 'cycle', name: 'Cycle on-chain (affiché seulement)', dca: "Même famille que le MVRV : ils confirment la lecture du cycle sans compter une deuxième fois dans la jauge Opportunité" },
   { id: 'context', name: 'Contexte (hors score par défaut)', dca: 'Indicateurs complémentaires, poids 0 tant que tu ne les actives pas' },
 ];
 
@@ -20,27 +21,33 @@ export const DEFAULTS = {
   // Aide au DCA : multiplicateur du montant habituel selon la jauge Opportunité (premier seuil atteint)
   dca: [{ min: 80, x: 2 }, { min: 50, x: 1.5 }, { min: -50, x: 1 }, { min: -80, x: 0.75 }, { min: -101, x: 0.5 }],
   ind: {
+    // Jauge Tendance revue le 16/12/2026 (scripts/recherche.mjs) : la pente de la MM200 et le dollar tiennent le mieux
+    // sur 2014-2026 ; taux 10 ans, M2 et régime de liquidité n'apportent rien (voire l'inverse) et passent à 0.
     ma:        { w: 20 },
     momentum:  { w: 15, move: 10 },
-    etf:       { w: 15, bull: 1000, bear: -1000, alertDay: 500 },
+    slope:     { w: 15, move: 1 },
+    etf:       { w: 10, bull: 1000, bear: -1000, alertDay: 500 },
     funding:   { w: 10, bull: 0, mid: 0.01, bear: 0.03 }, // 0,01 % / 8 h = niveau normal
-    oi:        { w: 5,  move: 2 },
+    oi:        { w: 0,  move: 2 },
     dominance: { w: 5,  move: 0.5 },
     mvrv:      { w: 25, bull: 1, mid: 1.6, bear: 3 }, // backtest 12/12/2026 : MVRV = meilleur indicateur d'opportunité ; 1,6 ≈ niveau médian depuis 2018
     fng:       { w: 10, bull: 10, mid: 50, bear: 101 }, // étude du 13/12/2026 : seul le niveau < 10 précède un rebond (30 j : 76 % de hausses) ; l'avidité n'annonce pas de baisse fiable
-    dollar:    { w: 5 },
-    us10y:     { w: 5,  bull: 0.1, bear: 0.25 },
+    dollar:    { w: 10 },
+    us10y:     { w: 0,  bull: 0.1, bear: 0.25 },
     stables:   { w: 5,  move: 0.5 },
-    m2:        { w: 5 },
+    m2:        { w: 0 },
     fedrate:   { w: 0 },                       // bloc Liquidité macro (13/12) : affiché, hors score tant que non activé
     fedbs:     { w: 0,  move: 1 },
     netliq:    { w: 0,  move: 2 },
     longshort: { w: 0,  bull: 0.8, bear: 2 },
-    hashrate:  { w: 0,  drop: 5 },
     premium:   { w: 0,  move: 0.05 },
+    vol:       { w: 0 },
+    halving:   { w: 0 },
     nupl:      { w: 0,  bull: 0, bear: 0.75 },
     mvrvz:     { w: 0,  bull: 0, bear: 7 },
-    puell:     { w: 0,  bull: 0.5, bear: 4 },
+    sopr:      { w: 0,  bull: 0.97, bear: 1.05 },
+    sth:       { w: 0 },
+    mayer:     { w: 0,  bull: 0.8, bear: 2.4 },
   },
 };
 
@@ -66,6 +73,16 @@ export function grade(v, bull, bear, mid = (bull + bear) / 2) {
     ? (v <= bull ? 1 : v >= bear ? -1 : v <= mid ? (mid - v) / (mid - bull) : -(v - mid) / (bear - mid))
     : (v >= bull ? 1 : v <= bear ? -1 : v >= mid ? (v - mid) / (bull - mid) : -(mid - v) / (mid - bear));
   return Math.round(r * 100) / 100;
+}
+// Creux habituels du prix dans les 30 jours (médian, 1 fois sur 4, 1 fois sur 10), selon la volatilité du moment.
+// Mesurés sur 2014-2026 par scripts/recherche.mjs (16/12/2026), par tiers de volatilité.
+export const dipsFor = (v) => (v == null ? [5, 10, 15] : v < 45 ? [4, 11, 22] : v < 70 ? [8, 16, 25] : [8, 18, 27]);
+// Volatilité 30 j annualisée, en %
+function vol30(d) {
+  const c = (d.price?.closes || []).map((x) => x[1]).slice(-31);
+  if (c.length < 31) return null;
+  const r = c.slice(1).map((v, i) => Math.log(v / c[i]));
+  return Math.sqrt(r.reduce((a, x) => a + x * x, 0) / r.length) * Math.sqrt(365) * 100;
 }
 const strength = (s) => (Math.abs(s) >= 0.95 ? 'pleinement' : Math.abs(s) >= 0.5 ? 'nettement' : Math.abs(s) >= 0.15 ? 'un peu' : null);
 
@@ -97,6 +114,13 @@ const RULES = {
     const sig = dd > c.move ? 1 : dd < -c.move ? -1 : 0;
     return { s: sig, v: `${sign(dd)}${fmt(dd)} %`, why: `${sig === 1 ? 'Le prix a nettement monté' : sig === -1 ? 'Le prix a nettement baissé' : 'Le prix a peu bougé'} en 3 mois. Règle : plus de ${n(c.move)} % de hausse = haussier, plus de ${n(c.move)} % de baisse = baissier, entre les deux = neutre.` };
   } },
+  slope: { block: 'trend', name: 'Pente de la MM200 (30 j)', about: "La moyenne des 200 derniers jours monte-t-elle ou baisse-t-elle ? C'est le sens de la tendance de fond, plus stable que le prix seul.", f(d, c) {
+    const cl = (d.price?.closes || []).map((x) => x[1]); const a = sma(cl, 200), b = sma(cl.slice(0, -30), 200);
+    if (a == null || b == null) return null;
+    const dd = (a / b - 1) * 100;
+    const sig = dd > c.move ? 1 : dd < -c.move ? -1 : 0;
+    return { s: sig, v: `${sign(dd)}${fmt(dd)} %`, why: `La MM200 est passée de ${fmt(b, 0)} $ à ${fmt(a, 0)} $ en 30 jours. ${sig === 1 ? 'Elle monte : tendance de fond haussière.' : sig === -1 ? 'Elle baisse : tendance de fond baissière.' : 'Elle est presque plate : pas de tendance de fond nette (neutre).'} Règle : plus de ${n(c.move)} % en 30 jours.` };
+  } },
   etf: { block: 'trend', name: 'Flux ETF spot (5 jours)', about: 'Argent qui entre ou sort des ETF bitcoin américains : la demande des investisseurs institutionnels.', f(d, c) {
     const days = d.etf?.days || [];
     if (days.length < 3) return null;
@@ -118,7 +142,7 @@ const RULES = {
     return { s, v: `${fmt(b.avg7d, 4)} % / 8 h`,
       why: `${read}${st ? ` (${st === 'pleinement' ? 'pleinement' : st} ${s > 0 ? 'favorable' : 'défavorable'})` : ' (neutre)'}. Repères : ${n(c.mid)} % = normal, 0 % ou moins = favorable, ${n(c.bear)} % ou plus = défavorable. Sources : ${b.names.join(', ')}.` };
   } },
-  oi: { block: 'trend', name: 'Open interest (7 j)', about: "Nombre total de paris (contrats à terme, souvent avec levier) encore ouverts sur le bitcoin. Il dit si de l'argent neuf arrive sur les produits à levier ou s'il en sort.", f(d, c) {
+  oi: { block: 'context', name: 'Open interest (7 j)', about: "Nombre total de paris (contrats à terme, souvent avec levier) encore ouverts sur le bitcoin. Il dit si de l'argent neuf arrive sur les produits à levier ou s'il en sort.", f(d, c) {
     const s = d.oi?.series, closes = d.price?.closes;
     if (!s || s.length < 8 || !closes) return null;
     const dOi = pct(last(s), ago(s, 7)), dP = pct(last(closes), ago(closes, 7));
@@ -135,7 +159,7 @@ const RULES = {
     const s = d.dominance?.series, closes = d.price?.closes;
     if (!s || !s.length) return null;
     const v = last(s), old = ago(s, 30) ?? (s.length >= 8 ? s[0][1] : null);
-    if (old == null) return { s: 0, v: `${fmt(v)} %`, why: 'Historique en construction (30 j nécessaires) : neutre en attendant' };
+    if (old == null) return { s: 0, building: true, v: `${fmt(v)} %`, why: `Historique en construction (${s.length} jours relevés sur 30 nécessaires) : ne compte pas dans le score en attendant.` };
     const dd = v - old, dP = pct(last(closes), ago(closes, 30));
     return { s: dd > c.move && dP > 0 ? 1 : 0, v: `${fmt(v)} %`, why: `${sign(dd)}${fmt(dd)} pt sur la période. Contexte plutôt que signal : haussier si dominance et prix montent ensemble` };
   } },
@@ -200,26 +224,43 @@ const RULES = {
     const v = last(d.longshort?.series); if (v == null) return null;
     return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `Contrarien : au-dessus de ${n(c.bear)} la foule est trop longue` };
   } },
-  hashrate: { block: 'context', name: 'Hashrate vs MM30', about: 'Puissance de calcul du réseau : des mineurs qui investissent montrent leur confiance.', f(d, c) {
-    const s = (d.hashrate?.series || []).map((x) => x[1]); const m = sma(s, 30);
-    if (m == null) return null; const dd = pct(s[s.length - 1], m);
-    return { s: dd > 0 ? 1 : dd < -c.drop ? -1 : 0, v: `${fmt(s[s.length - 1] / 1e18, 0)} EH/s`, why: `${sign(dd)}${fmt(dd)} % vs MM30. Chute de plus de ${n(c.drop)} % = baissier` };
-  } },
   premium: { block: 'context', name: 'Prime Coinbase', about: 'Écart de prix entre Coinbase (acheteurs américains) et OKX : positif quand les Américains achètent.', f(d, c) {
     const v = d.premium?.pct; if (v == null) return null;
     return { s: v > c.move ? 1 : v < -c.move ? -1 : 0, v: `${sign(v)}${fmt(v, 3)} %`, why: 'Coinbase BTC-USD vs OKX BTC-USDT : demande américaine' };
   } },
-  nupl: { block: 'context', name: 'NUPL', about: "Profit ou perte latent de l'ensemble des détenteurs, en part de la capitalisation.", f(d, c) {
+  vol: { block: 'context', name: 'Volatilité 30 j', about: "Amplitude des variations du prix sur un mois (calculée sur les prix Kraken, annualisée). Elle dit jusqu'où le prix peut descendre en quelques semaines : utile pour espacer les ordres limites.", f(d) {
+    const v = vol30(d); if (v == null) return null;
+    const dp = dipsFor(v);
+    return { s: 0, v: `${fmt(v, 0)} %`, why: `${v < 45 ? 'Marché calme' : v < 70 ? 'Volatilité normale pour le bitcoin' : 'Marché agité'}. Depuis 2014, à ce niveau, le prix est descendu dans les 30 jours suivants d'environ ${dp[0]} % une fois sur deux, ${dp[1]} % une fois sur quatre et ${dp[2]} % une fois sur dix. Les paliers fixes des ordres limites suivent ces creux. Contexte, sans signal.` };
+  } },
+  halving: { block: 'context', name: 'Position dans le cycle des halvings', about: "Le halving divise par deux les bitcoins créés chaque jour, environ tous les 4 ans. Aux trois derniers cycles, le bas est arrivé environ 12 mois après le sommet, et 2 ans et demi après le halving.", f(d) {
+    const t = d.price?.closes?.length ? Date.parse(d.price.closes.at(-1)[0]) : Date.now();
+    const h = HALVINGS.filter((x) => x <= t).at(-1), nx = HALVINGS.find((x) => x > t);
+    if (!h) return null;
+    const since = Math.round((t - h) / 864e5), to = nx ? Math.round((nx - t) / 864e5) : null;
+    return { s: 0, v: `${fmt(since, 0)} j`, why: `${fmt(since, 0)} jours depuis le dernier halving (${new Date(h).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })})${to ? `, prochain dans environ ${fmt(to / 30.4, 0)} mois` : ''}. Aux cycles passés, le bas est arrivé entre 780 et 910 jours après le halving (janvier 2015, décembre 2018, novembre 2022). Contexte seulement : 3 cycles, c'est trop peu pour une règle.` };
+  } },
+  nupl: { block: 'cycle', name: 'NUPL', about: "Gain ou perte latent de l'ensemble des détenteurs, en part de la valeur totale. Se déduit du MVRV (NUPL = 1 − 1/MVRV).", f(d, c) {
     const v = d.bgeo?.nupl; if (v == null) return null;
-    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `Sous ${n(c.bull)} = capitulation, au-dessus de ${n(c.bear)} = euphorie` };
+    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `${v < c.bull ? 'Négatif : les détenteurs sont en perte en moyenne, phase de capitulation.' : v > c.bear ? 'Euphorie : les détenteurs sont en très gros gain.' : 'Entre capitulation et euphorie.'} Repères : sous ${n(c.bull)} capitulation, au-dessus de ${n(c.bear)} euphorie.` };
   } },
-  mvrvz: { block: 'context', name: 'MVRV Z-score', about: 'MVRV ramené à son historique (écart-type) : repère les extrêmes de cycle.', f(d, c) {
+  mvrvz: { block: 'cycle', name: 'MVRV Z-score', about: "Le MVRV ramené à son historique : repère les extrêmes de cycle. Même information que le MVRV, autre échelle.", f(d, c) {
     const v = d.bgeo?.mvrvz; if (v == null) return null;
-    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `Sous ${n(c.bull)} = zone basse, au-dessus de ${n(c.bear)} = sommet de cycle` };
+    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `${v < c.bull ? 'Sous 0 : zone des bas de cycle.' : v > c.bear ? 'Zone des sommets de cycle.' : 'Ni bas ni sommet de cycle.'} Repères : sous ${n(c.bull)} bas, au-dessus de ${n(c.bear)} sommet.` };
   } },
-  puell: { block: 'context', name: 'Puell Multiple', about: 'Revenus quotidiens des mineurs comparés à leur moyenne sur un an.', f(d, c) {
-    const v = d.puell?.value ?? d.bgeo?.puell; if (v == null) return null;
-    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `Revenus des mineurs : sous ${n(c.bull)} bas de cycle, au-dessus de ${n(c.bear)} surchauffe` };
+  sopr: { block: 'cycle', name: 'SOPR', about: "Les bitcoins vendus ce jour-là l'ont-ils été avec un gain (au-dessus de 1) ou une perte (sous 1) ? Une longue période sous 1 = les vendeurs capitulent.", f(d, c) {
+    const v = d.bgeo?.sopr; if (v == null) return null;
+    return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 3), why: `${v < 1 ? `Sous 1 : en moyenne, ceux qui vendent le font à perte (${fmt((1 - v) * 100, 1)} %). C'est ce qu'on voit pendant les capitulations.` : 'Au-dessus de 1 : les vendeurs prennent des bénéfices.'} Repères : sous ${n(c.bull)} capitulation, au-dessus de ${n(c.bear)} prises de bénéfices fortes.` };
+  } },
+  sth: { block: 'cycle', name: 'Prix réalisé court terme (STH)', about: "Prix d'achat moyen des bitcoins qui ont bougé ces 155 derniers jours : le coût des acheteurs récents. Quand le prix repasse au-dessus, la reprise est souvent confirmée.", f(d) {
+    const v = d.bgeo?.sth, p = d.price?.last; if (!v || !p) return null;
+    const g = (p / v - 1) * 100;
+    return { s: g > 0 ? 1 : -1, v: `${fmt(v, 0)} $`, why: `Le prix est ${fmt(Math.abs(g), 0)} % ${g >= 0 ? 'au-dessus' : 'en dessous'}. ${g >= 0 ? 'Les acheteurs récents sont en gain : ce niveau sert de support.' : 'Les acheteurs récents sont en perte : ce niveau est une résistance. Le repasser à la hausse est un signe classique de fin de bear.'}` };
+  } },
+  mayer: { block: 'cycle', name: 'Mayer multiple', about: "Prix divisé par sa moyenne des 200 derniers jours. Sous 0,8 le bitcoin est rarement resté longtemps ; au-dessus de 2,4 il était en surchauffe.", f(d, c) {
+    const cl = (d.price?.closes || []).map((x) => x[1]); const m = sma(cl, 200), p = d.price?.last ?? cl.at(-1);
+    if (!m || !p) return null; const v = p / m;
+    return { s: grade(v, c.bull, c.bear, 1.2), v: fmt(v, 2), why: `${v < c.bull ? 'Prix très loin sous sa moyenne 200 j : zone basse historique.' : v < 1 ? 'Prix sous sa moyenne 200 j : plutôt bon marché.' : v < c.bear ? 'Prix au-dessus de sa moyenne 200 j.' : 'Surchauffe.'} Repères : sous ${n(c.bull)} très bas, au-dessus de ${n(c.bear)} surchauffe.` };
   } },
 };
 
@@ -316,9 +357,45 @@ export function floorsReading(d) {
       about: 'Compare la puissance de calcul des mineurs sur 30 et 60 jours : quand la 30 j passe dessous, des mineurs abandonnent ; quand elle repasse au-dessus, la capitulation est finie.',
       why: now, capit, buy, cross });
   } else rows.push({ id: 'ribbons', name: 'Hash Ribbons', s: null, chip: 'Sans donnée', v: 'indisponible', about: '', why: 'Hashrate indisponible lors de la dernière mise à jour.' });
+  // 5. MM 200 semaines : moyenne des 1 400 derniers jours, approchée ou cassée à chaque bas de cycle
+  const wv = d.wma200?.value;
+  if (wv && p) {
+    const g = (p / wv - 1) * 100, st = g < 0 ? 2 : g < 10 ? 1 : 0;
+    const now = st === 2
+      ? `BTC (${k$(p)}) est ${fmt(-g, 0)} % sous sa moyenne des 200 dernières semaines (${k$(wv)}). C'est rare : en 2015, mars 2020 et 2022 le prix y est passé dessous quelques semaines à quelques mois, et ces périodes ont été d'excellents points d'entrée à long terme.`
+      : st === 1 ? `BTC (${k$(p)}) n'est que ${fmt(g, 0)} % au-dessus de sa moyenne des 200 dernières semaines (${k$(wv)}) : il s'approche du plancher qui a tenu, ou presque, à chaque bas de cycle.`
+      : `BTC (${k$(p)}) est ${fmt(g, 0)} % au-dessus de sa moyenne des 200 dernières semaines (${k$(wv)}) : loin de ce plancher de long terme.`;
+    rows.push({ id: 'wma', name: 'MM 200 semaines', touched: st === 2, s: st === 2 ? 1 : st === 1 ? 0.5 : 0,
+      chip: st === 2 ? 'Sous le plancher' : st === 1 ? 'Proche' : 'Au-dessus', v: `${fmt(wv, 0)} $`, sub: `prix ${g >= 0 ? '+' : ''}${fmt(g, 1)} %`,
+      about: 'Moyenne du prix sur les 200 dernières semaines (environ 4 ans, soit un cycle complet). Calculée sur les prix Coin Metrics depuis 2010.', why: now, gap: g });
+  } else rows.push({ id: 'wma', name: 'MM 200 semaines', s: null, chip: 'Sans donnée', v: 'indisponible', about: '', why: 'Historique de prix Coin Metrics indisponible lors de la dernière mise à jour.' });
   const ok = rows.filter((r) => r.s != null), n = ok.filter((r) => r.touched).length;
   const label = ok.length < 2 ? 'Indisponible' : n >= 2 ? 'Zone de plancher' : n === 1 ? "Proche d'un plancher" : 'Loin des planchers';
   return { rows, n, of: ok.length, label, s: label === 'Zone de plancher' ? 1 : label === "Proche d'un plancher" ? 0.5 : label === 'Indisponible' ? null : 0 };
+}
+
+// Date de la donnée de chaque indicateur et retard normal (jours) : au-delà, la carte affiche « en retard » ;
+// au-delà de 3 fois ce retard, l'indicateur ne compte plus dans les jauges.
+const lastDate = (s) => (s?.length ? s[s.length - 1][0] : null);
+const FRESH = {
+  ma: [(d) => lastDate(d.price?.closes), 2], momentum: [(d) => lastDate(d.price?.closes), 2], slope: [(d) => lastDate(d.price?.closes), 2],
+  mayer: [(d) => lastDate(d.price?.closes), 2], vol: [(d) => lastDate(d.price?.closes), 2],
+  etf: [(d) => lastDate(d.etf?.days), 4, 'publié le jour de bourse suivant'],
+  oi: [(d) => lastDate(d.oi?.series), 2], dominance: [(d) => lastDate(d.dominance?.series), 2], longshort: [(d) => lastDate(d.longshort?.series), 2],
+  mvrv: [(d) => d.mvrv?.date, 3], fng: [(d) => lastDate(d.fng?.series), 2],
+  dollar: [(d) => lastDate(d.dollar?.series), 10, 'publié chaque lundi pour la semaine précédente'],
+  us10y: [(d) => lastDate(d.us10y?.series), 5], stables: [(d) => lastDate(d.stables?.series), 3],
+  m2: [(d) => lastDate(d.m2?.series), 95, 'chiffre mensuel publié environ 4 semaines après la fin du mois'],
+  fedrate: [(d) => lastDate(d.fedrate?.series), 5], fedbs: [(d) => lastDate(d.fedbs?.balance), 10, 'publié chaque jeudi'],
+  netliq: [(d) => lastDate(d.fedbs?.net), 10, 'publié chaque jeudi'],
+  nupl: [(d) => d.bgeo?.asOf, 10, 'offre gratuite de BGeometrics : 7 jours de décalage'], mvrvz: [(d) => d.bgeo?.asOf, 10, 'offre gratuite de BGeometrics : 7 jours de décalage'],
+  sopr: [(d) => d.bgeo?.asOf, 10, 'offre gratuite de BGeometrics : 7 jours de décalage'], sth: [(d) => d.bgeo?.asOf, 10, 'offre gratuite de BGeometrics : 7 jours de décalage'],
+};
+export function freshness(id, data) {
+  const f = FRESH[id]; if (!f || !data?.updated) return null;
+  const dt = f[0](data); if (!dt) return null;
+  const age = Math.floor((Date.parse(data.updated) - Date.parse(dt + 'T00:00Z')) / 864e5);
+  return { date: dt, age, late: age > f[1], dead: age > 3 * f[1], lag: f[2] || null };
 }
 
 export function evaluate(data, cfg = DEFAULTS) {
@@ -326,10 +403,13 @@ export function evaluate(data, cfg = DEFAULTS) {
     const c = { ...DEFAULTS.ind[id], ...(cfg.ind?.[id] || {}) };
     let out = null;
     try { out = r.f(data, c); } catch (e) { out = null; }
-    return { id, block: r.block, name: r.name, about: r.about, w: Number(c.w) || 0, ...(out || { s: null, v: 'indisponible', why: 'Source sans réponse lors de la dernière mise à jour' }) };
+    const fresh = out ? freshness(id, data) : null;
+    // Donnée trop ancienne : affichée, mais exclue des jauges
+    if (fresh?.dead) out = { ...out, building: true };
+    return { id, block: r.block, name: r.name, about: r.about, w: Number(c.w) || 0, fresh, ...(out || { s: null, v: 'indisponible', why: 'Source sans réponse lors de la dernière mise à jour' }) };
   });
   const score = (list) => {
-    const ok = list.filter((r) => r.s != null && r.w > 0);
+    const ok = list.filter((r) => r.s != null && r.w > 0 && !r.building);
     const wsum = ok.reduce((a, r) => a + r.w, 0);
     return wsum ? Math.round((ok.reduce((a, r) => a + r.w * r.s, 0) / wsum) * 100) : null;
   };
@@ -341,7 +421,7 @@ export function evaluate(data, cfg = DEFAULTS) {
   const oppHigh = cfg.oppHigh ?? DEFAULTS.oppHigh, oppLow = cfg.oppLow ?? DEFAULTS.oppLow;
   const label = total == null ? 'Indisponible' : total > bullAt ? 'Haussière' : total < bearAt ? 'Baissière' : 'Neutre';
   const oppLabel = opp == null ? 'Indisponible' : opp >= oppHigh ? 'Forte' : opp <= oppLow ? 'Faible' : 'Moyenne';
-  const counted = (list) => ({ used: list.filter((r) => r.w > 0 && r.s != null).length, weighted: list.filter((r) => r.w > 0).length });
+  const counted = (list) => ({ used: list.filter((r) => r.w > 0 && r.s != null && !r.building).length, weighted: list.filter((r) => r.w > 0).length });
   const { used, weighted } = counted(dirRows);
   return { rows, blocks, total, label, opp, oppLabel, oppCount: counted(oppRows), used, weighted };
 }
@@ -370,6 +450,21 @@ export function dcaPlan(ev, cfg = DEFAULTS) {
   return { x: r.x, why };
 }
 
+// Réserve pour renforcer le DCA : combien de semaines elle tient au multiplicateur proposé, et le multiplicateur
+// qui la ferait durer aussi longtemps que le plus long passage sous le prix réalisé depuis 2013.
+export function reservePlan(x, budget, d) {
+  const amount = +budget?.amount, reserve = +budget?.reserve;
+  if (!(amount > 0) || !(reserve >= 0)) return null;
+  const past = (d.floors?.episodes || []).filter((e) => !e.ongoing && e.days >= 60 && e.start >= '2013');
+  const longest = past.length ? Math.max(...past.map((e) => e.days)) : 365;
+  const cur = (d.floors?.episodes || []).find((e) => e.ongoing);
+  const left = Math.max(8, Math.round((longest - (cur?.days || 0)) / 7)); // semaines restantes si le bas dure autant que le plus long passé
+  const extra = amount * Math.max(0, x - 1);
+  const weeks = extra > 0 ? reserve / extra : Infinity;
+  const xMax = Math.floor((1 + reserve / (amount * left)) * 4) / 4;
+  return { amount, reserve, x, extra, weeks, left, longest, ongoing: cur?.days || 0, xMax, xUse: Math.max(1, Math.min(x, xMax)) };
+}
+
 // Niveaux de prix clés : supports naturels sous lesquels beaucoup d'acteurs sont en perte ou ont acheté
 export function keyLevels(d) {
   const c = (d.price?.closes || []).map((x) => x[1]);
@@ -382,6 +477,8 @@ export function keyLevels(d) {
   const elec = d.miners?.series?.at(-1)?.[3];
   add('Coût de production (électricité)', elec, "Coût estimé de l'électricité pour miner un bitcoin : en dessous, les mineurs perdent de l'argent");
   add('MM200', sma(c, 200), 'Moyenne des 200 derniers jours');
+  add('MM 200 semaines', d.wma200?.value, 'Moyenne des 200 dernières semaines : plancher de long terme des bas de cycle');
+  add('Prix réalisé court terme', d.bgeo?.sth, "Prix d'achat moyen des acheteurs des 155 derniers jours (donnée décalée de 7 jours)");
   add('MM50', sma(c, 50), 'Moyenne des 50 derniers jours');
   add('Prix moyen Strategy', d.holders?.mstr?.series?.at(-1)?.[2], 'Coût moyen des BTC de Strategy');
   add('Prix moyen IBIT', d.holders?.ibit?.series?.filter((x) => x[2]).at(-1)?.[2], "Coût moyen estimé des investisseurs de l'ETF IBIT");
@@ -399,18 +496,19 @@ export function keyLevels(d) {
 }
 
 // Trois niveaux pour des ordres d'achat limites étagés sous le prix : supports entre -2 % et -30 %,
-// espacés d'au moins 3 %, complétés par -5 / -10 / -15 % si besoin
+// espacés d'au moins 3 %, complétés si besoin par les creux habituels à 30 j pour la volatilité du moment
 export function orderLevels(d) {
   const { price: p, levels } = keyLevels(d);
   if (!p) return [];
   const below = levels.filter((l) => l.v < p * 0.98 && l.v > p * 0.7).map((l) => ({ ...l, pct: (l.v / p - 1) * 100 }));
   const pick = [];
   for (const l of below) if (pick.length < 3 && pick.every((q) => Math.abs(q.v / l.v - 1) >= 0.03)) pick.push(l);
-  for (const k of [5, 10, 15]) {
-    if (pick.length >= 3) break;
+  const dips = dipsFor(vol30(d)), names = ['creux médian à 30 j', 'creux 1 fois sur 4', 'creux 1 fois sur 10'];
+  dips.forEach((k, i) => {
+    if (pick.length >= 3) return;
     const v = Math.round(p * (1 - k / 100));
-    if (pick.every((q) => Math.abs(q.v / v - 1) >= 0.03)) pick.push({ name: 'palier fixe', v, pct: -k, about: 'Palier fixe sous le prix actuel' });
-  }
+    if (pick.every((q) => Math.abs(q.v / v - 1) >= 0.03)) pick.push({ name: names[i], v, pct: -k, about: 'Palier selon la volatilité du moment' });
+  });
   return pick.sort((a, b) => b.v - a.v);
 }
 

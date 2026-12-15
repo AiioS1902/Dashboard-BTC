@@ -99,6 +99,7 @@ h3{font-family:var(--font-sans)}
 .plan ol{margin:var(--sp-3) 0 var(--sp-2);padding:0;list-style:none;counter-reset:o;display:grid;gap:var(--sp-2)}
 .plan li{counter-increment:o;display:block;padding:var(--sp-3) var(--sp-4);border-radius:var(--radius-sm);background:var(--color-surface-raised);font-size:var(--fs-sm)}
 .plan li::before{content:counter(o,decimal-leading-zero);margin-right:var(--sp-3);font:var(--fs-2xs) var(--font-mono);color:var(--color-accent)}
+.plan .budget{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-4);align-items:end}.plan .budget label{display:grid;gap:4px;font-size:var(--fs-2xs)}.plan .budget input{width:9em}
 .plan li b{white-space:nowrap;font:var(--fw-semibold) var(--fs-md) var(--font-mono);font-variant-numeric:tabular-nums;color:var(--color-text)}
 @media(max-width:760px){.plan{grid-template-columns:1fr}}
 
@@ -206,8 +207,8 @@ footer{max-width:var(--page-max);margin:0 auto;padding:var(--sp-8) var(--page-gu
 
 <div class="gauges" id="jauges">
 <section class="card gauge">
-<h2 class="gh">Tendance du marché</h2>
-<p class="note">Le marché monte ou baisse : moyennes mobiles, variation du prix, ETF, open interest, macro.</p>
+<h2 class="gh">Tendance actuelle</h2>
+<p class="note">Le marché monte ou baisse en ce moment : moyennes mobiles et leur pente, variation du prix, ETF, dollar. Elle décrit le présent, elle ne prévoit pas : sur 2023-2026 elle n'a pas annoncé les rendements suivants.</p>
 <div class="readout"><strong id="score">–</strong><em id="label"></em></div>
 <div class="scale" aria-hidden="true">
   <div class="track"><i style="flex:70;background:var(--bear)"></i><i style="flex:60;background:var(--neu);opacity:.45"></i><i style="flex:70;background:var(--bull)"></i></div>
@@ -292,11 +293,11 @@ footer{max-width:var(--page-max);margin:0 auto;padding:var(--sp-8) var(--page-gu
 </details>
 
 <h2 id="planchers">Planchers historiques</h2>
-<p class="note">Quatre repères que le bitcoin a touchés à chaque bas de cycle (2015, 2018, 2020, 2022). Ils ne donnent pas le jour exact du bottom, mais une zone où acheter en DCA a historiquement très bien payé. Affichés seulement : ils ne comptent pas dans les jauges.</p>
+<p class="note">Cinq repères que le bitcoin a touchés ou approchés à chaque bas de cycle (2015, 2018, 2020, 2022). Ils ne donnent pas le jour exact du bottom, mais une zone où acheter en DCA a historiquement très bien payé. Affichés seulement : ils ne comptent pas dans les jauges.</p>
 <div class="regime" id="floorsum"></div>
 <div class="grid" id="floors"></div>
 <div class="chart">
-  <div class="legend"><span><i style="background:var(--ink)"></i>Prix BTC</span><span><i style="background:var(--real)"></i>Prix réalisé</span><span><i style="background:var(--acc)"></i>Coût électrique, mineur moyen</span><span><i style="background:var(--ma200)"></i>Coût complet, mineur moyen</span><span><i style="background:var(--ibit)"></i>Coût électrique, mineurs les plus efficaces</span></div>
+  <div class="legend"><span><i style="background:var(--ink)"></i>Prix BTC</span><span><i style="background:var(--real)"></i>Prix réalisé</span><span><i style="background:var(--acc)"></i>Coût électrique, mineur moyen</span><span><i style="background:var(--ma200)"></i>Coût complet, mineur moyen</span><span><i style="background:var(--ibit)"></i>Coût électrique, mineurs les plus efficaces</span><span><i style="background:var(--ma50)"></i>MM 200 semaines</span></div>
   <div class="range"><button data-frange="long">Depuis 2014 (échelle log)</button><button data-frange="3y">3 ans</button></div>
   <svg id="floorsvg" role="img" aria-label="Prix du bitcoin comparé au prix réalisé et au coût de production des mineurs"></svg>
   <div class="tip" id="floortip"></div>
