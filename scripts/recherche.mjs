@@ -19,6 +19,8 @@ const CAND = {
   mom30: (d) => { const c = d.price.closes; if (c.length < 31) return null; const r = c.at(-1)[1] / c.at(-31)[1] - 1; return r > 0.05 ? 1 : r < -0.05 ? -1 : 0; },
   dollar: (d, e) => e.dollar, us10y: (d, e) => e.us10y, m2: (d, e) => e.m2, stables: (d, e) => e.stables,
   liq: (d) => liquidityRegime(d).s,
+  // Volatilité 30 j (écart-type des variations journalières, annualisé) : sert à la profondeur des ordres
+  vol: (d) => { const c = d.price.closes.map((x) => x[1]).slice(-31); if (c.length < 31) return null; const r = c.slice(1).map((v, i) => Math.log(v / c[i])); return -Math.sqrt(r.reduce((a, x) => a + x * x, 0) / r.length) * Math.sqrt(365); },
 };
 const days = [];
 for (let i = 0; i < cm.length; i++) {
@@ -53,6 +55,9 @@ const VARIANTS = {
   court: { mom30: 15, ma: 20, slope200: 10 },
   macroSeule: { dollar: 5, us10y: 5, stables: 5, m2: 5 },
   liqSeule: { liq: 10 },
+  penteDollar: { ma: 20, mom90: 15, slope200: 15, dollar: 10 },
+  penteDollarStables: { ma: 20, mom90: 15, slope200: 15, dollar: 10, stables: 5 },
+  penteForte: { ma: 20, mom90: 10, slope200: 20, dollar: 10, stables: 5 },
 };
 const periods = [['2014-2018', START, SPLIT], ['2019-2022', SPLIT, SPLIT2], ['2023-2026', SPLIT2, '9999'], ['tout', START, '9999']];
 console.log('\n=== Indicateurs seuls : corrélation avec rendement 90 j | creux 30 j ===');
@@ -67,6 +72,16 @@ for (const [name, w] of Object.entries(VARIANTS)) {
     return `${z} ${String(l.length).padStart(4)}j r90${pc(mean(l.filter((x) => x.f90 != null).map((x) => x.f90)))} creux${pc(mean(l.filter((x) => x.dip30 != null).map((x) => x.dip30)))}`;
   }).join(' · ');
   console.log(name.padEnd(13), cor, '\n              ', zones);
+}
+
+// Profondeur du creux à 30 j selon la volatilité du moment (terciles), pour placer les ordres
+{
+  const l = days.filter((x) => x.s.vol != null && x.dip30 != null).sort((a, b) => a.s.vol - b.s.vol);
+  const q = (a, p) => a.slice().sort((x, y) => x - y)[Math.floor(p * (a.length - 1))];
+  for (const [n, part] of [['forte vol', l.slice(0, l.length / 3)], ['vol moyenne', l.slice(l.length / 3, (2 * l.length) / 3)], ['faible vol', l.slice((2 * l.length) / 3)]]) {
+    const v = part.map((x) => -x.s.vol), dp = part.map((x) => x.dip30);
+    console.log(`${n.padEnd(12)} vol ${pc(q(v, 0.5))} % · creux 30 j : médian ${pc(q(dp, 0.5))} %, 1 fois sur 4 ${pc(q(dp, 0.25))} %, 1 fois sur 10 ${pc(q(dp, 0.1))} %`);
+  }
 }
 
 // ---------- 2. Prévision à 3 mois : jeux de variables ----------
@@ -94,6 +109,10 @@ const SETS = {
   plusCycleOnchain: [...BASE, 'wma', 'puell', 'slope200'],
   tout: [...BASE, 'netliq', 'fedrate', 'wma', 'puell', 'slope200'],
   toutSansCycle: [...BASE.filter((k) => !k.startsWith('cycle')), 'netliq', 'fedrate', 'wma', 'puell', 'slope200'],
+  actuelSansMacro: BASE.filter((k) => !['dollar', 'us10y', 'm2', 'stables'].includes(k)),
+  actuelPlusWma: [...BASE, 'wma'],
+  actuelPlusPuell: [...BASE, 'puell'],
+  actuelPlusPente: [...BASE, 'slope200'],
   compact: ['mayer', 'mvrv', 'mom90', 'drawdown', 'wma', 'puell', 'netliq', 'us10y', 'dollar'],
 };
 function fit(train, keys, L2) {
@@ -119,7 +138,7 @@ function auc(list) {
   return Math.round(((sum - (pos * (pos + 1)) / 2) / (pos * neg)) * 1000) / 1000;
 }
 console.log(`\n=== Prévision ${H} j, validation en avançant dans le temps (2017-2026) ===`);
-for (const L2 of [0.05, 0.3]) for (const [name, keys] of Object.entries(SETS)) {
+for (const L2 of [0.05]) for (const [name, keys] of Object.entries(SETS)) {
   const data = rows.map((r) => ({ d: r.d, r: r.r, x: keys.map((k) => (r.f[k] == null || !isFinite(r.f[k]) ? null : r.f[k])) }));
   const preds = [];
   for (let Y = 2017; Y <= 2026; Y++) {
