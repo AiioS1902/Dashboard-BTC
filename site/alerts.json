@@ -9,9 +9,18 @@
   "ibitJour": "2026-12-14",
   "murs": {},
   "fedJour": "2026-12-10",
-  "liquidite": "Mixte"
+  "liquidite": "Mixte",
+  "prixRealise": "dessous",
+  "coutProduction": "dessous",
+  "hashRibbons": "2026-11-24"
  },
  "log": [
+  {
+   "at": "2026-12-15T23:26:04.266Z",
+   "key": "prixRealise",
+   "text": "Suivi des planchers activé : BTC (44 481 $) est 12,4 % SOUS le prix réalisé (50 776 $). Repères de bas de cycle touchés : 3 sur 4. Tu seras prévenu quand il le franchira",
+   "sent": false
+  },
   {
    "at": "2026-12-15T05:41:57.271Z",
    "key": "mur",
@@ -37,5 +46,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-15T23:16:10.404Z"
+ "updated": "2026-12-15T23:26:04.266Z"
 }
