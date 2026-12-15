@@ -5,11 +5,13 @@
   "etfJour": "2026-12-11",
   "fngBas": true,
   "mvrvBas": true,
-  "mstrJour": "2026-12-07",
+  "mstrJour": "2026-12-14",
   "ibitJour": "2026-12-11",
   "murs": {
    "bid:45000": true
-  }
+  },
+  "fedJour": "2026-12-10",
+  "liquidite": "Mixte"
  },
  "log": [
   {
@@ -31,5 +33,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-14T23:21:01.058Z"
+ "updated": "2026-12-15T00:15:21.182Z"
 }
