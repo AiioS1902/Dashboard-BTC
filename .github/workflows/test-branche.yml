@@ -30,6 +30,8 @@ jobs:
           console.log('miners :', d.miners?.source, d.miners?.series?.length, JSON.stringify(d.miners?.series?.at(-1)), JSON.stringify(d.miners?.assumptions?.eff));
           console.log('puell :', JSON.stringify({ ...d.puell, series: d.puell?.series?.length }));
           const f = floorsReading(d);
+          console.log('long :', d.floors?.long?.length, JSON.stringify(d.floors?.long?.slice(0, 2)), JSON.stringify(d.floors?.long?.at(-1)));
+          console.log('test :', JSON.stringify(d.floors?.test));
           console.log('Lecture :', f.label, f.n + '/' + f.of);
           for (const r of f.rows) console.log('-', r.name, '|', r.chip, '|', r.v, '|', r.sub, '|', r.why);
           console.log('Alertes :', JSON.stringify(a.log.slice(0, 5).map((x) => x.text)));

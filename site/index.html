@@ -124,6 +124,10 @@ h3{font-family:var(--font-sans)}
 .chart svg{display:block;width:100%;height:300px}
 .chart svg text{font-family:var(--font-mono);font-size:11px}
 .legend{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-5);font-size:var(--fs-xs);color:var(--color-text-muted);padding:0 var(--sp-2) var(--sp-3)}
+.range{display:flex;gap:var(--sp-2);padding:0 var(--sp-2)}.range button{margin:0 0 var(--sp-2);min-height:32px;padding:0 var(--sp-4);font-size:var(--fs-xs)}
+#floortest .scroll{background:var(--color-surface);border:var(--border-w) solid var(--color-border);border-radius:var(--radius-lg);padding:var(--sp-2) var(--sp-3);margin-top:var(--sp-3)}
+#floortest table{margin-top:0}
+#floortest table tr.best td{color:var(--color-text);background:color-mix(in srgb,var(--color-accent) 10%,transparent)}
 .legend i{display:inline-block;width:16px;height:3px;border-radius:var(--radius-pill);vertical-align:middle;margin-right:var(--sp-2)}
 .tip{position:absolute;pointer-events:none;background:var(--color-text);color:var(--color-bg);font:var(--fs-xs)/1.4 var(--font-mono);padding:8px 12px;border-radius:var(--radius-sm);white-space:nowrap;display:none;z-index:2;box-shadow:var(--shadow-pop)}
 
@@ -283,10 +287,12 @@ footer{max-width:var(--page-max);margin:0 auto;padding:var(--sp-8) var(--page-gu
 <div class="regime" id="floorsum"></div>
 <div class="grid" id="floors"></div>
 <div class="chart">
-  <div class="legend"><span><i style="background:var(--ink)"></i>Prix BTC</span><span><i style="background:var(--real)"></i>Prix réalisé</span><span><i style="background:var(--acc)"></i>Coût de production (électricité)</span><span><i style="background:var(--ma200)"></i>Coût complet estimé</span></div>
-  <svg id="floorsvg" role="img" aria-label="Prix du bitcoin comparé au prix réalisé et au coût de production des mineurs, sur 3 ans"></svg>
+  <div class="legend"><span><i style="background:var(--ink)"></i>Prix BTC</span><span><i style="background:var(--real)"></i>Prix réalisé</span><span><i style="background:var(--acc)"></i>Coût électrique, mineur moyen</span><span><i style="background:var(--ma200)"></i>Coût complet, mineur moyen</span><span><i style="background:var(--ibit)"></i>Coût électrique, mineurs les plus efficaces</span></div>
+  <div class="range"><button data-frange="long">Depuis 2014 (échelle log)</button><button data-frange="3y">3 ans</button></div>
+  <svg id="floorsvg" role="img" aria-label="Prix du bitcoin comparé au prix réalisé et au coût de production des mineurs"></svg>
   <div class="tip" id="floortip"></div>
 </div>
+<div id="floortest"></div>
 <div class="chart">
   <div class="legend"><span><i style="background:var(--acc)"></i>Hashrate moyenne 30 j</span><span><i style="background:var(--ma200)"></i>Hashrate moyenne 60 j</span></div>
   <svg id="ribsvg" role="img" aria-label="Hash Ribbons : moyennes 30 et 60 jours de la puissance de calcul du réseau"></svg>

@@ -13,6 +13,7 @@ let backtest = null, model = null, alerts = null;
 const KEY = 'tendance-btc-reglages';
 
 let data = null;
+let floorRange = 'long';
 let cfg = loadCfg();
 
 function loadCfg() {
@@ -136,22 +137,37 @@ function renderFloors() {
     'Loin des planchers': 'Aucun repère de bas de cycle n\'est touché : le prix est au-dessus des niveaux où le bitcoin a fait ses bottoms. <b>DCA normal.</b>',
     Indisponible: 'Données pas encore relevées : elles le seront au prochain passage du job.',
   }[fl.label];
+  // Repère qui a le mieux marqué les bottoms passés (test du job) et son niveau aujourd'hui
+  const tb = data.floors?.test, tf = tb?.floors?.find((f) => f.id === tb.best), last = data.floors?.long?.at(-1), px = data.price?.last;
+  const bestNow = !tb || !last ? null : { realized: last[2], avg: last[3], full: last[3] && last[3] / (data.miners?.assumptions?.elecShare || 0.7), best: last[4] }[tb.best];
+  const bestTxt = tf && bestNow && px ? `<br>Meilleur repère sur les bottoms de ${tb.bottoms.map((b) => b.name).join(', ')} : <b>${esc(tf.name.toLowerCase())}</b>, aujourd'hui vers ${fr(bestNow)} $ (${bestNow > px ? '+' : ''}${fr((bestNow / px - 1) * 100, 0)} % par rapport au prix actuel).` : '';
   $('floorsum').className = `regime ${fl.s == null ? 'sx' : fl.s >= 1 ? 's1' : 's0'}`;
-  $('floorsum').innerHTML = `<div><div class="label">Planchers historiques</div><strong>${esc(fl.label)}</strong></div><p>${say}<br><small>${fl.n} repère${fl.n > 1 ? 's' : ''} touché${fl.n > 1 ? 's' : ''} sur ${fl.of} : ${fl.rows.map((r) => `${esc(r.name.replace(/ des mineurs/, ''))} ${r.s == null ? '?' : r.touched ? '●' : '○'}`).join(' · ')}.</small></p>`;
+  $('floorsum').innerHTML = `<div><div class="label">Planchers historiques</div><strong>${esc(fl.label)}</strong></div><p>${say}<br><small>${fl.n} repère${fl.n > 1 ? 's' : ''} touché${fl.n > 1 ? 's' : ''} sur ${fl.of} : ${fl.rows.map((r) => `${esc(r.name.replace(/ des mineurs/, ''))} ${r.s == null ? '?' : r.touched ? '●' : '○'}`).join(' · ')}.${bestTxt}</small></p>`;
   $('floors').innerHTML = fl.rows.map((r) => {
     const cls = r.s == null ? 'sx' : r.s >= 0.5 ? 's1' : r.s < 0 ? 's-1' : 's0';
     return `<div class="ind"><div class="top"><h4>${esc(r.name)}</h4><span class="chip ${cls}">${esc(r.chip)}</span></div>
       <div class="v">${esc(r.v)}</div>${r.sub ? `<p>${esc(r.sub)}</p>` : ''}<p>${esc(r.why)}</p>${r.about ? `<p>${esc(r.about)}</p>` : ''}<p>Poids dans les jauges : 0 (affiché seulement)</p></div>`;
   }).join('');
   const from = Date.now() - 3 * 365 * 864e5;
-  const fs = data.floors?.series || [], ms = data.miners?.series || [], share = data.miners?.assumptions?.elecShare || 0.7;
-  const kfmt = (v, full) => (full ? `${fr(v)} $` : `${fr(v / 1000)} k`);
+  const ms = data.miners?.series || [], share = data.miners?.assumptions?.elecShare || 0.7;
+  const long = data.floors?.long || (data.floors?.series || []).map((x) => [x[0], x[1], x[2], ms.find((m) => m[0] === x[0])?.[3], ms.find((m) => m[0] === x[0])?.[5]]);
+  const test = data.floors?.test, best = test?.best;
+  const kfmt = (v, full) => (full ? `${fr(v)} $` : v >= 1000 ? `${fr(v / 1000)} k` : `${fr(v)} $`);
+  const w = (id) => (id === best ? 3.5 : 1.75);
+  const isLong = floorRange === 'long';
   lineChart('floorsvg', 'floortip', [
-    { name: 'Prix', color: 'var(--ink)', pts: fs.map((x) => [x[0], x[1]]) },
-    { name: 'Réalisé', color: 'var(--real)', pts: fs.map((x) => [x[0], x[2]]) },
-    { name: 'Électricité', color: 'var(--acc)', pts: ms.map((x) => [x[0], x[3]]) },
-    { name: 'Complet', color: 'var(--ma200)', pts: ms.map((x) => [x[0], Math.round(x[3] / share)]), dash: true },
-  ], kfmt, from);
+    { name: 'Prix', color: 'var(--ink)', pts: long.map((x) => [x[0], x[1]]) },
+    { name: 'Réalisé', color: 'var(--real)', pts: long.map((x) => [x[0], x[2]]), width: w('realized') },
+    { name: 'Mineur moyen', color: 'var(--acc)', pts: long.map((x) => [x[0], x[3]]), width: w('avg') },
+    { name: 'Complet', color: 'var(--ma200)', pts: long.map((x) => [x[0], x[3] && Math.round(x[3] / share)]), dash: true, width: w('full') },
+    { name: 'Plus efficaces', color: 'var(--ibit)', pts: long.map((x) => [x[0], x[4]]), width: w('best') },
+  ], kfmt, isLong ? 0 : from, isLong ? { log: true } : null);
+  for (const b of document.querySelectorAll('[data-frange]')) b.classList.toggle('primary', b.dataset.frange === floorRange);
+  const B = test?.floors?.find((f) => f.id === best);
+  $('floortest').innerHTML = !test ? '' : `<p class="note"><b>Test sur le passé :</b> le repère qui a le mieux marqué les bottoms absolus de ${test.bottoms.map((b) => b.name).join(', ')} est <b>${esc(B.name.toLowerCase())}</b> (trait épais). Au plus bas de chaque bear, le prix en était à ${B.gaps.map((g, i) => `${g > 0 ? '+' : ''}${fr(g, 0)} % en ${test.bottoms[i].name}`).join(', ')}, soit un écart moyen de ${fr(B.meanAbs, 0)} %.</p>
+    <div class="scroll"><table><tr><th>Plancher</th>${test.bottoms.map((b) => `<th>Bottom ${b.name}<br><small>${fr(b.price)} $ le ${new Date(b.date + 'T12:00').toLocaleDateString('fr-FR')}</small></th>`).join('')}<th>Écart moyen</th><th>Jours sous le plancher depuis 2015</th></tr>
+    ${test.floors.map((f) => `<tr${f.id === best ? ' class="best"' : ''}><td>${f.id === best ? '<b>' + esc(f.name) + '</b>' : esc(f.name)}</td>${f.gaps.map((g) => `<td class="nw">${g > 0 ? '+' : ''}${fr(g, 0)} %</td>`).join('')}<td class="nw">${fr(f.meanAbs, 0)} %</td><td class="nw">${fr(f.daysBelowPct, 0)} %</td></tr>`).join('')}</table></div>
+    <p class="note">Lecture : « −30 % » = au bottom, le prix était 30 % sous ce plancher ; « +20 % » = il s'est arrêté 20 % au-dessus sans le toucher. Le meilleur repère est celui que le prix a touché à chaque bottom avec le plus petit écart. La dernière colonne montre s'il est rare (bon signal) ou souvent franchi. Les coûts de production reposent sur nos hypothèses (voir plus bas) : ce test est indicatif, pas une preuve.</p>`;
   lineChart('ribsvg', 'ribtip', [
     { name: 'MM30', color: 'var(--acc)', pts: ms.map((x) => [x[0], x[1]]) },
     { name: 'MM60', color: 'var(--ma200)', pts: ms.map((x) => [x[0], x[2]]) },
@@ -165,7 +181,8 @@ function renderFloors() {
     <li>Efficacité moyenne retenue aujourd'hui : <b>${fr(a.eff, 1)} J/TH</b> (machines récentes : 10 à 17 J/TH, anciennes S19 : environ 30 J/TH). Évolution supposée : ${a.effTable.map(([dt, v]) => `${dt.slice(0, 4)} ${v}`).join(', ')} J/TH.</li>
     <li>Prix de l'électricité : <b>${fr(a.kwh, 2)} $/kWh</b> (tarif industriel moyen, hypothèse de JPMorgan).</li>
     <li>BTC minés par jour : 144 blocs × récompense (3,125 BTC depuis avril 2024) ; les frais, environ 1 à 2 % des revenus, sont ignorés.</li>
-    <li>Coût complet ≈ électricité ÷ ${fr(a.elecShare, 1)} (machines, locaux et personnel en plus).</li></ul>
+    <li>Coût complet ≈ électricité ÷ ${fr(a.elecShare, 1)} (machines, locaux et personnel en plus).</li>
+    ${a.bestEff ? `<li><b>Mineurs les plus efficaces</b> : machines de dernière génération (<b>${fr(a.bestEff, 1)} J/TH</b> aujourd'hui ; ${a.bestEffTable.map(([dt, v]) => `${dt.slice(0, 4)} ${fr(v, 1)}`).join(', ')} J/TH) et électricité à <b>${fr(a.bestKwh, 2)} $/kWh</b> (hydroélectricité, gaz torché, contrats longs). C'est le prix sous lequel presque plus personne ne gagne d'argent.</li>` : ''}</ul>
     <p class="note">Hypothèses modifiables dans scripts/fetch-data.mjs (bloc COST).</p>` : '';
 }
 
@@ -316,13 +333,23 @@ function lineChart(svgId, tipId, lines, fmtY, from, fixed) {
   if (!lines.length) { svg.innerHTML = `<text x="16" y="40" fill="var(--mute)" font-size="14">Pas encore de données</text>`; return; }
   const W = svg.clientWidth || 600, H = 300, L = 8, R = 70, T = 10, B = 24;
   const t0 = Math.min(...lines.flatMap((l) => l.pts.map((p) => t(p[0])))), t1 = Math.max(...lines.flatMap((l) => l.pts.map((p) => t(p[0]))));
-  const vals = lines.flatMap((l) => l.pts.map((p) => p[1]));
-  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || hi * 0.05 || 1; lo -= pad; hi += pad;
-  if (fixed) { lo = fixed.lo; hi = fixed.hi; }
-  const X = (ms) => L + (t1 > t0 ? (ms - t0) / (t1 - t0) : 0.5) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const step = 10 ** Math.floor(Math.log10((hi - lo) / 4)); const g = fixed?.grid || Math.ceil((hi - lo) / 4 / step) * step;
+  // Échelle logarithmique en option (fixed.log) : utile pour comparer des prix de 200 $ à 100 000 $
+  const lg = fixed?.log ? (v) => Math.log10(Math.max(v, 1e-9)) : (v) => v;
+  lines = lines.map((l) => ({ ...l, pts: fixed?.log ? l.pts.filter((p) => p[1] > 0) : l.pts }));
+  const vals = lines.flatMap((l) => l.pts.map((p) => lg(p[1])));
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.05 || 1; lo -= pad; hi += pad;
+  if (fixed && !fixed.log) { lo = fixed.lo; hi = fixed.hi; }
+  const X = (ms) => L + (t1 > t0 ? (ms - t0) / (t1 - t0) : 0.5) * (W - L - R), Y = (v) => T + (1 - (lg(v) - lo) / (hi - lo)) * (H - T - B);
   let out = '';
-  for (let v = Math.ceil(lo / g) * g; v <= hi; v += g) out += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${W - R + 6}" y="${Y(v) + 4}" font-size="12" fill="var(--mute)">${fmtY(v)}</text>`;
+  const gridLine = (v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${W - R + 6}" y="${Y(v) + 4}" font-size="12" fill="var(--mute)">${fmtY(v)}</text>`;
+  if (fixed?.log) {
+    const ticks = [];
+    for (let e = Math.floor(lo); e <= Math.ceil(hi); e++) for (const m of [1, 2, 5]) { const v = m * 10 ** e; if (lg(v) >= lo && lg(v) <= hi) ticks.push(v); }
+    for (const v of ticks.length > 8 ? ticks.filter((v) => String(v)[0] === '1') : ticks) out += gridLine(v);
+  } else {
+    const step = 10 ** Math.floor(Math.log10((hi - lo) / 4)); const g = fixed?.grid || Math.ceil((hi - lo) / 4 / step) * step;
+    for (let v = Math.ceil(lo / g) * g; v <= hi; v += g) out += gridLine(v);
+  }
   // Labels de l'axe X : pas de 1, 2, 3, 6 ou 12 mois selon la largeur, pour qu'ils ne se chevauchent pas
   const perMonth = (W - L - R) / Math.max(1, (t1 - t0) / (30.44 * 864e5));
   const mstep = [1, 2, 3, 6, 12].find((k) => k * perMonth >= 64) || 12;
@@ -335,7 +362,7 @@ function lineChart(svgId, tipId, lines, fmtY, from, fixed) {
   }
   for (const l of lines) {
     const d = l.pts.map((p, i) => `${i ? 'L' : 'M'}${X(t(p[0])).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
-    out += `<path d="${d}" fill="none" stroke="${l.color}" stroke-width="2"${l.dash ? ' stroke-dasharray="6 4"' : ''}/>`;
+    out += `<path d="${d}" fill="none" stroke="${l.color}" stroke-width="${l.width || 2}"${l.dash ? ' stroke-dasharray="6 4"' : ''}/>`;
     if (l.pts.length === 1) out += `<circle cx="${X(t(l.pts[0][0]))}" cy="${Y(l.pts[0][1])}" r="4" fill="${l.color}"/>`;
   }
   out += `<line class="xh" y1="${T}" y2="${H - B}" stroke="var(--mute)" stroke-dasharray="3 3" visibility="hidden"/><rect x="0" y="0" width="${W}" height="${H}" fill="transparent" class="hit"/>`;
@@ -393,6 +420,7 @@ function renderHolders() {
   $('holdersnote').textContent = "Strategy : historique complet de ses achats. IBIT : nombre de BTC relevé chaque jour sur le site d'iShares (l'historique se construit depuis la mise en ligne) ; prix moyen estimé avec les flux nets cumulés publiés par SoSoValue. Une baisse rapide des BTC détenus signale des ventes ou des retraits massifs.";
 }
 
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-frange]'); if (b && data) { floorRange = b.dataset.frange; renderFloors(); } });
 const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); renderHistory(); renderLiquidity(); renderFloors(); }); ro.observe($('psvg'));
 
 (async () => {

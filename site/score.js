@@ -272,6 +272,10 @@ export function floorsReading(d) {
   const elec = ms.at(-1)?.[3];
   if (elec && p && a) {
     const full = elec / a.elecShare, ge = (p / elec - 1) * 100, gf = (p / full - 1) * 100;
+    const best = ms.at(-1)?.[5];
+    const hard = best ? (p < best
+      ? ` Il est même sous le coût des mineurs les plus efficaces (${k$(best)}) : situation extrême, rarement vue.`
+      : ` Les mineurs les plus efficaces produisent encore vers ${k$(best)} (${fmt((1 - best / p) * 100, 0)} % sous le prix actuel) : c'est le plancher « dur », sous lequel presque plus personne ne gagne d'argent.`) : '';
     const st = p < elec ? 2 : p < full ? 1 : 0;
     const now = st === 2
       ? `BTC (${k$(p)}) est sous le seul coût de l'électricité (${k$(elec)}) : beaucoup de mineurs perdent de l'argent sur chaque bitcoin. Les plus fragiles vendent leurs réserves ou éteignent leurs machines. C'est la « capitulation des mineurs », typique des bas de cycle (2015, 2018, 2022).`
@@ -279,9 +283,9 @@ export function floorsReading(d) {
         ? `BTC (${k$(p)}) couvre l'électricité (${k$(elec)}) mais pas le coût complet estimé (${k$(full)}) : les mineurs ne gagnent plus d'argent, la pression se renforce sur les moins efficaces.`
         : `BTC (${k$(p)}) est ${fmt(gf, 0)} % au-dessus du coût complet estimé (${k$(full)}) : les mineurs sont rentables, pas de capitulation en vue.`;
     rows.push({ id: 'cost', name: 'Coût de production des mineurs', touched: st >= 1, s: st === 2 ? 1 : st === 1 ? 0.5 : 0,
-      chip: st === 2 ? 'Sous le coût' : st === 1 ? 'Mineurs à perte' : 'Mineurs rentables', v: `${fmt(elec, 0)} $`, sub: `électricité · complet ≈ ${fmt(full, 0)} $`,
+      chip: st === 2 ? 'Sous le coût' : st === 1 ? 'Mineurs à perte' : 'Mineurs rentables', v: `${fmt(elec, 0)} $`, sub: `mineur moyen, électricité · complet ≈ ${fmt(full, 0)} $${best ? ` · plus efficaces ≈ ${fmt(best, 0)} $` : ''}`,
       about: `Estimation : hashrate du réseau × ${fmt(a.eff, 0)} J/TH (efficacité moyenne du parc) × ${fmt(a.kwh, 2)} $/kWh, divisé par les BTC minés chaque jour. Coût complet : électricité ≈ ${fmt(a.elecShare * 100, 0)} % du total.`,
-      why: now, gap: ge, elec, full });
+      why: now + hard, gap: ge, elec, full, best });
   } else rows.push({ id: 'cost', name: 'Coût de production des mineurs', s: null, chip: 'Sans donnée', v: 'indisponible', about: '', why: 'Hashrate indisponible lors de la dernière mise à jour.' });
   // 3. Puell Multiple
   const pv = d.puell?.value ?? d.bgeo?.puell;
