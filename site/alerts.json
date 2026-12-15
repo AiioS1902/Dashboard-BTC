@@ -2,7 +2,7 @@
  "state": {
   "tendance": "Baissière",
   "opportunite": "Forte",
-  "etfJour": "2026-12-11",
+  "etfJour": "2026-12-14",
   "fngBas": true,
   "mvrvBas": true,
   "mstrJour": "2026-12-14",
@@ -37,5 +37,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-15T11:39:28.456Z"
+ "updated": "2026-12-15T13:36:34.188Z"
 }
