@@ -1,4 +1,4 @@
-import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orderLevels, predict } from './score.js';
+import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orderLevels, predict, liquidityRegime } from './score.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -77,12 +77,49 @@ function render() {
     ['Binance Futures', data.binanceStatus || 'non lu'],
     ['Prix', data.price?.source || '–'], ['Flux ETF', data.etf?.source || '–'], ['Open interest', data.oi?.source || '–'],
     ['Strategy', data.holders?.mstr ? `${data.holders.mstr.source}, relu le ${data.holders.mstr.fetched}` : '–'], ['IBIT', data.holders?.ibit?.source || '–'],
+    ['Liquidité Fed', data.fedbs?.net?.length ? `FRED, dernier point ${data.fedbs.net.at(-1)[0]} (publié chaque jeudi)` : '–'],
     ['BGeometrics', data.bgeo?.date ? `lu le ${data.bgeo.date} (1 lecture par jour)` : '–'],
   ].map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>`;
   drawPrice();
+  renderLiquidity();
   renderBook();
   renderAlerts();
   renderHolders();
+}
+
+// Liquidité macro : régime (expansion / contraction), cartes et graphiques FRED
+function renderLiquidity() {
+  const rg = liquidityRegime(data, cfg);
+  const [cls] = sig(rg.s);
+  const say = {
+    Expansion: "La liquidité arrive : vent de fond porteur pour le bitcoin. <b>DCA normal ou renforcé selon la jauge Opportunité.</b>",
+    Contraction: "La liquidité se retire : vent de fond contraire, les bears peuvent durer plus longtemps. <b>Garder un DCA régulier et étager les ordres plus bas plutôt qu'attendre le pivot de la Fed.</b>",
+    Mixte: "Signaux partagés entre taux, bilan et masse monétaire : pas de vent de fond net. <b>DCA normal.</b>",
+    Indisponible: 'Données FRED pas encore relevées : elles le seront au prochain passage du job.',
+  }[rg.label];
+  $('regime').className = `regime ${cls}`;
+  $('regime').innerHTML = `<div><div class="label">Régime de liquidité</div><strong>${esc(rg.label)}</strong></div><p>${say}<br><small>${rg.n} signaux sur 4 : ${rg.rows.map((r) => `${esc(r.name.replace(/ \(.*\)/, ''))} ${r.s === 1 ? '▲' : r.s === -1 ? '▼' : r.s === 0 ? '=' : '?'}`).join(' · ')}. Expansion si la somme est d'au moins +2, contraction si elle est d'au plus −2.</small></p>`;
+  $('liq').innerHTML = rg.rows.map((r) => {
+    const [c, txt] = r.s === 1 ? ['s1', 'Expansion'] : r.s === -1 ? ['s-1', 'Contraction'] : sig(r.s);
+    return `<div class="ind"><div class="top"><h4>${esc(r.name)}</h4><span class="chip ${c}">${txt}</span></div>
+      <div class="v">${esc(r.v)}</div><p>${esc(r.about)}</p><p>${esc(r.why)}</p><p>Poids dans la tendance : ${r.w}${r.w ? '' : ' (affiché seulement, activable dans les réglages)'}</p></div>`;
+  }).join('');
+  const from = Date.now() - 3 * 365 * 864e5;
+  // Taux en escalier : on répète l'ancienne valeur la veille de chaque changement
+  const rs = data.fedrate?.series || [];
+  const rate = rs.flatMap((x, i) => (i && x[1] !== rs[i - 1][1] ? [[new Date(Date.parse(x[0]) - 864e5).toISOString().slice(0, 10), rs[i - 1][1]], [x[0], x[1]]] : [[x[0], x[1]]]));
+  const m2 = data.m2?.series || [];
+  const m2y = m2.map(([dt, v]) => { const o = m2.find((y) => y[0] === `${+dt.slice(0, 4) - 1}${dt.slice(4)}`); return o ? [dt, (v / o[1] - 1) * 100] : null; }).filter(Boolean);
+  const pc = (v, full) => `${fr(v, full ? 2 : 1)} %`;
+  lineChart('ratesvg', 'ratetip', [
+    { name: 'Taux Fed', color: 'var(--acc)', pts: rate },
+    { name: 'M2 sur un an', color: 'var(--ma200)', pts: m2y },
+  ], pc, from);
+  const tn = (v, full) => `${fr(v / 1000, full ? 2 : 1)} T$`;
+  lineChart('bssvg', 'bstip', [
+    { name: 'Bilan', color: 'var(--ink)', pts: data.fedbs?.balance },
+    { name: 'Liquidité nette', color: 'var(--bull)', pts: data.fedbs?.net },
+  ], tn, from);
 }
 
 // Zones de liquidité : murs d'ordres des carnets, relevés à chaque passage du job
@@ -103,7 +140,7 @@ function renderAlerts() {
   const log = alerts?.log || [];
   $('alertlog').innerHTML = `${alerts?.telegramOk ? '<p class="note">Telegram connecté : chaque alerte est envoyée sur ton téléphone.</p>' : '<p class="note">Telegram pas encore connecté : les alertes sont seulement listées ici.</p>'}
     ${log.length ? `<div class="scroll"><table><tr><th>Date</th><th>Alerte</th></tr>${log.slice(0, 15).map((x) => `<tr><td>${new Date(x.at).toLocaleString('fr-FR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(x.text)}</td></tr>`).join('')}</table></div>` : '<p class="note">Aucune alerte pour l\'instant.</p>'}
-    <p class="note">Alertes suivies : changement de zone d'une jauge, flux ETF d'au moins 500 M$ sur un jour, Fear &amp; Greed sous 10, MVRV sous 1 ou au-dessus de 3,5, funding extrême, vente de Strategy ou achat de plus de 10 000 BTC, baisse d'IBIT d'au moins 1 % sur un jour, prix à moins de 2 % d'un mur durable. Seuils réglables dans scripts/alerts-config.json ; une seule alerte tant que la situation ne change pas.</p>`;
+    <p class="note">Alertes suivies : changement de zone d'une jauge, flux ETF d'au moins 500 M$ sur un jour, Fear &amp; Greed sous 10, MVRV sous 1 ou au-dessus de 3,5, funding extrême, vente de Strategy ou achat de plus de 10 000 BTC, baisse d'IBIT d'au moins 1 % sur un jour, prix à moins de 2 % d'un mur durable, décision de taux de la Fed, changement du régime de liquidité macro. Seuils réglables dans scripts/alerts-config.json ; une seule alerte tant que la situation ne change pas.</p>`;
 }
 
 // Aide au DCA : multiplicateur de la semaine et trois niveaux d'ordres limites
@@ -303,7 +340,7 @@ function renderHolders() {
   $('holdersnote').textContent = "Strategy : historique complet de ses achats. IBIT : nombre de BTC relevé chaque jour sur le site d'iShares (l'historique se construit depuis la mise en ligne) ; prix moyen estimé avec les flux nets cumulés publiés par SoSoValue. Une baisse rapide des BTC détenus signale des ventes ou des retraits massifs.";
 }
 
-const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); renderHistory(); }); ro.observe($('psvg'));
+const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); renderHistory(); renderLiquidity(); }); ro.observe($('psvg'));
 
 (async () => {
   if (window.SAMPLE_DATA) {

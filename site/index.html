@@ -111,6 +111,14 @@ h3{font-family:var(--font-sans)}
 .blk .bar b{position:absolute;left:50%;top:-3px;width:1px;height:12px;background:var(--color-text-faint)}
 .blk p{margin:0;font-size:var(--fs-sm);color:var(--color-text-muted)}
 
+/* ---- Régime de liquidité macro */
+.regime{position:relative;margin-top:var(--sp-5);padding:var(--card-pad);border-radius:var(--radius-lg);background:var(--color-surface);border:var(--border-w) solid var(--color-border);box-shadow:var(--shadow-card);display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-3) var(--sp-8);overflow:hidden}
+.regime:empty{display:none}
+.regime::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:currentColor;box-shadow:0 0 18px currentColor}
+.regime strong{font:var(--fw-semibold) var(--fs-num-sm)/1.1 var(--font-display);letter-spacing:-.04em}
+.regime p{margin:0;flex:1 1 320px;font-size:var(--fs-sm);color:var(--color-text-muted)}
+.regime p b{color:var(--color-text);font-weight:var(--fw-medium)}
+
 /* ---- Graphiques */
 .chart{padding:var(--sp-4) var(--sp-3) var(--sp-2);margin-top:var(--sp-5);position:relative}
 .chart svg{display:block;width:100%;height:300px}
@@ -174,7 +182,7 @@ footer{max-width:var(--page-max);margin:0 auto;padding:var(--sp-8) var(--page-gu
 <nav class="nav" aria-label="Navigation principale">
   <a class="brand" href="#top"><i aria-hidden="true">₿</i>Tendance BTC</a>
   <div class="links">
-    <a href="#jauges">Jauges</a><a href="#historique">Historique</a><a href="#prix">Prix</a><a href="#liquidite">Liquidité</a><a href="#indicateurs">Indicateurs</a><a href="#flux-etf">ETF</a><a href="#detenteurs">Détenteurs</a><a href="#reglages">Réglages</a>
+    <a href="#jauges">Jauges</a><a href="#historique">Historique</a><a href="#prix">Prix</a><a href="#macro">Macro</a><a href="#liquidite">Liquidité</a><a href="#indicateurs">Indicateurs</a><a href="#flux-etf">ETF</a><a href="#detenteurs">Détenteurs</a><a href="#reglages">Réglages</a>
   </div>
   <button class="theme" id="theme" type="button" aria-label="Basculer thème clair / sombre" title="Thème clair / sombre"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 1.75a7.25 7.25 0 0 1 0 14.5z" fill="currentColor"/></svg></button>
 </nav>
@@ -244,6 +252,31 @@ footer{max-width:var(--page-max);margin:0 auto;padding:var(--sp-8) var(--page-gu
 </div>
 
 <details><summary>Niveaux de prix clés</summary><div class="scroll" id="levels"></div></details>
+
+<h2 id="macro">Liquidité macro : Fed et masse monétaire</h2>
+<p class="note">Le vent de fond : quand l'argent est abondant et bon marché, une part plus grande va vers les actifs risqués comme le bitcoin. Ce qui compte le plus est la direction (la liquidité arrive ou se retire), plus que le niveau des taux.</p>
+<div class="regime" id="regime"></div>
+<div class="grid" id="liq"></div>
+<div class="chart">
+  <div class="legend"><span><i style="background:var(--acc)"></i>Taux directeur Fed (haut de fourchette)</span><span><i style="background:var(--ma200)"></i>M2 US sur un an</span></div>
+  <svg id="ratesvg" role="img" aria-label="Taux directeur de la Fed et croissance annuelle de la masse monétaire M2"></svg>
+  <div class="tip" id="ratetip"></div>
+</div>
+<div class="chart">
+  <div class="legend"><span><i style="background:var(--ink)"></i>Bilan de la Fed</span><span><i style="background:var(--bull)"></i>Liquidité nette (bilan − Trésor − reverse repo)</span></div>
+  <svg id="bssvg" role="img" aria-label="Bilan de la Fed et liquidité nette, en milliers de milliards de dollars"></svg>
+  <div class="tip" id="bstip"></div>
+</div>
+<details><summary>Taux de la Fed et cycles du bitcoin : ce que dit l'historique</summary>
+  <div class="scroll"><table><tr><th>Période</th><th>BTC</th><th>Fed</th></tr>
+  <tr><td>2013 et 2017</td><td>Bull</td><td>Taux proches de 0 %. En 2017 la Fed montait déjà ses taux, le bull a continué.</td></tr>
+  <tr><td>2018</td><td>Bear</td><td>Hausses jusqu'à 2,5 % et réduction du bilan. Bottom en décembre 2018, juste avant la pause de la Fed.</td></tr>
+  <tr><td>2020-2021</td><td>Bull</td><td>Taux à 0 % et bilan multiplié par deux : le cas d'école de la liquidité abondante.</td></tr>
+  <tr><td>2022</td><td>Bear</td><td>Hausses très rapides de 0 à 4,5 %. Bottom en novembre 2022, alors que la Fed montait encore.</td></tr>
+  <tr><td>2023-2024</td><td>Bull</td><td>Taux au plus haut (5,25 à 5,5 %), BTC triple quand même, porté par les ETF et le halving.</td></tr>
+  </table></div>
+  <p class="note">À retenir : les bottoms du bitcoin arrivent souvent avant le pivot de la Fed, quand le pessimisme est au maximum (MVRV et Fear &amp; Greed au plus bas). Attendre la première baisse de taux pour acheter fait en général rater le bas. Ce bloc sert à juger le vent de fond, pas à dater le bottom.</p>
+</details>
 
 <h2 id="liquidite">Zones de liquidité</h2>
 <p class="note">Gros ordres en attente dans les carnets de Kraken, Coinbase, OKX et Binance : les murs d'achat peuvent freiner une baisse (supports), les murs de vente une hausse (résistances). Utile pour placer tes ordres limites juste au-dessus d'un mur d'achat durable.</p>
