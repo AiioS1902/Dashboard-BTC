@@ -7,11 +7,19 @@
   "mvrvBas": true,
   "mstrJour": "2026-12-14",
   "ibitJour": "2026-12-11",
-  "murs": {},
+  "murs": {
+   "bid:44000": true
+  },
   "fedJour": "2026-12-10",
   "liquidite": "Mixte"
  },
  "log": [
+  {
+   "at": "2026-12-15T05:41:57.271Z",
+   "key": "mur",
+   "text": "Prix à 0,9 % d'un mur d'achat (support) : 550 BTC vers 44 000 $, présent depuis 8 passages",
+   "sent": false
+  },
   {
    "at": "2026-12-14T23:21:01.058Z",
    "key": "mur",
@@ -31,5 +39,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-15T03:38:54.529Z"
+ "updated": "2026-12-15T05:41:57.271Z"
 }
