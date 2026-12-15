@@ -3,7 +3,10 @@ import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orde
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fr = (x, d = 0) => Number(x).toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
-const sig = (s, opp) => (s === 1 ? ['s1', opp ? 'Favorable' : 'Haussier'] : s === -1 ? ['s-1', opp ? 'Défavorable' : 'Baissier'] : s === 0 ? ['s0', 'Neutre'] : ['sx', 'Sans donnée']);
+// Signal d'un indicateur : -1 à +1 (les indicateurs d'opportunité sont gradués, pas seulement -1 / 0 / +1)
+const sig = (s, opp) => (s == null ? ['sx', 'Sans donnée']
+  : s >= 0.5 ? ['s1', opp ? 'Favorable' : 'Haussier'] : s >= 0.15 ? ['s1', opp ? 'Plutôt favorable' : 'Plutôt haussier']
+  : s <= -0.5 ? ['s-1', opp ? 'Défavorable' : 'Baissier'] : s <= -0.15 ? ['s-1', opp ? 'Plutôt défavorable' : 'Plutôt baissier'] : ['s0', 'Neutre']);
 const signed = (x) => (x == null ? '–' : (x > 0 ? '+' : '') + x);
 const signedTxt = signed;
 let backtest = null, model = null, alerts = null;
@@ -276,9 +279,15 @@ function lineChart(svgId, tipId, lines, fmtY, from, fixed) {
   const step = 10 ** Math.floor(Math.log10((hi - lo) / 4)); const g = fixed?.grid || Math.ceil((hi - lo) / 4 / step) * step;
   let out = '';
   for (let v = Math.ceil(lo / g) * g; v <= hi; v += g) out += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${W - R + 6}" y="${Y(v) + 4}" font-size="12" fill="var(--mute)">${fmtY(v)}</text>`;
+  // Labels de l'axe X : pas de 1, 2, 3, 6 ou 12 mois selon la largeur, pour qu'ils ne se chevauchent pas
+  const perMonth = (W - L - R) / Math.max(1, (t1 - t0) / (30.44 * 864e5));
+  const mstep = [1, 2, 3, 6, 12].find((k) => k * perMonth >= 64) || 12;
   for (let m = new Date(t0); m.getTime() <= t1; m.setUTCMonth(m.getUTCMonth() + 1, 1)) {
-    if (m.getTime() < t0 || (t1 - t0 > 200 * 864e5 && m.getUTCMonth() % 3)) continue;
-    out += `<text x="${X(m.getTime())}" y="${H - 6}" font-size="12" fill="var(--mute)" text-anchor="middle">${m.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' })}</text>`;
+    if (m.getTime() < t0 || m.getUTCMonth() % mstep) continue;
+    const x = X(m.getTime());
+    if (x < L + 22 || x > W - R - 10) continue;
+    const lab = mstep >= 12 ? String(m.getUTCFullYear()) : m.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' });
+    out += `<text x="${x}" y="${H - 6}" font-size="12" fill="var(--mute)" text-anchor="middle">${lab}</text>`;
   }
   for (const l of lines) {
     const d = l.pts.map((p, i) => `${i ? 'L' : 'M'}${X(t(p[0])).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
