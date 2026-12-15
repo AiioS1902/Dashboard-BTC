@@ -97,7 +97,24 @@ d.mvrv = await step('MVRV Coin Metrics', async () => {
 
 d.dollar = await step('Dollar FRED', async () => ({ series: await fredCsv('DTWEXBGS', 200) }));
 d.us10y = await step('Taux 10 ans FRED', async () => ({ series: await fredCsv('DGS10', 120) }));
-d.m2 = await step('M2 FRED', async () => ({ series: await fredCsv('M2SL', 800) }));
+d.m2 = await step('M2 FRED', async () => ({ series: await fredCsv('M2SL', 1500) }));
+// Liquidité macro (FRED) : taux directeur de la Fed (fourchette), bilan de la Fed,
+// liquidité nette = bilan - compte du Trésor (TGA) - reverse repo (RRP), en milliards de dollars.
+// Taux : on ne garde que les dates de changement (et le dernier jour) pour alléger data.json.
+d.fedrate = await step('Taux Fed FRED', async () => {
+  const [hi, lo] = await Promise.all([fredCsv('DFEDTARU', 1100), fredCsv('DFEDTARL', 1100)]);
+  const loAt = new Map(lo);
+  return { series: hi.filter((x, i) => !i || i === hi.length - 1 || x[1] !== hi[i - 1][1]).map(([dt, v]) => [dt, v, loAt.get(dt) ?? v - 0.25]) };
+});
+d.fedbs = await step('Bilan Fed FRED', async () => {
+  const [walcl, tga, rrp] = await Promise.all([fredCsv('WALCL', 1100), fredCsv('WTREGEN', 1100), fredCsv('RRPONTSYD', 1100)]);
+  const at = (s, dt) => { let b = null; for (const [x, v] of s) { if (x <= dt) b = v; else break; } return b; };
+  // WALCL et WTREGEN en millions de $ (chaque mercredi), RRPONTSYD en milliards de $ (chaque jour)
+  return {
+    balance: walcl.map(([dt, v]) => [dt, Math.round(v / 1000)]),
+    net: walcl.map(([dt, v]) => { const t = at(tga, dt), r = at(rrp, dt); return t == null || r == null ? null : [dt, Math.round((v - t) / 1000 - r)]; }).filter(Boolean),
+  };
+});
 d.stables = await step('Stablecoins DefiLlama', async () => {
   const j = await get('https://stablecoins.llama.fi/stablecoincharts/all');
   return { series: j.slice(-120).map((x) => [day(+x.date * 1000), +x.totalCirculatingUSD.peggedUSD]) };

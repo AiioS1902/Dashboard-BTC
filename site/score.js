@@ -32,6 +32,9 @@ export const DEFAULTS = {
     us10y:     { w: 5,  bear: 0.25 },
     stables:   { w: 5,  move: 0.5 },
     m2:        { w: 5 },
+    fedrate:   { w: 0 },                       // bloc Liquidité macro (13/12) : affiché, hors score tant que non activé
+    fedbs:     { w: 0,  move: 1 },
+    netliq:    { w: 0,  move: 2 },
     longshort: { w: 0,  bull: 0.8, bear: 2 },
     hashrate:  { w: 0,  drop: 5 },
     premium:   { w: 0,  move: 0.05 },
@@ -138,6 +141,21 @@ const RULES = {
     if (dd == null) return null;
     return { s: dd > 0 ? 1 : dd < 0 ? -1 : 0, v: `${sign(dd)}${fmt(dd)} %`, why: `Dernier point ${s[s.length - 1][0]}. Hausse = liquidité mondiale en expansion` };
   } },
+  fedrate: { block: 'macro', name: 'Taux directeur Fed (6 mois)', about: "Taux auquel la Fed prête aux banques : plus il est bas, moins l'argent coûte cher et plus il va vers les actifs risqués.", f(d) {
+    const s = d.fedrate?.series; if (!s?.length) return null;
+    const [, hi, lo] = s[s.length - 1], o = ago(s, 182) ?? s[0][1], dd = hi - o;
+    return { s: dd < 0 ? 1 : dd > 0 ? -1 : 0, v: `${fmt(lo, 2)} – ${fmt(hi, 2)} %`, why: `${dd ? `${sign(dd)}${fmt(dd, 2)} pt sur 6 mois` : 'Inchangé sur 6 mois'}. Baisse = argent moins cher (favorable), hausse = resserrement (défavorable)` };
+  } },
+  fedbs: { block: 'macro', name: 'Bilan de la Fed (3 mois)', about: "Total des actifs de la Fed : il gonfle quand elle crée de la monnaie (QE), il dégonfle quand elle en retire (QT).", f(d, c) {
+    const s = d.fedbs?.balance; const dd = pct(last(s), ago(s, 91));
+    if (dd == null) return null;
+    return { s: dd > c.move ? 1 : dd < -c.move ? -1 : 0, v: `${fmt(last(s) / 1000, 2)} T$`, why: `${sign(dd)}${fmt(dd)} % sur 3 mois. Hausse de plus de ${n(c.move)} % = expansion, baisse de plus de ${n(c.move)} % = contraction` };
+  } },
+  netliq: { block: 'macro', name: 'Liquidité nette Fed (3 mois)', about: 'Bilan de la Fed moins le compte du Trésor et le reverse repo : l\'argent réellement disponible dans le système financier.', f(d, c) {
+    const s = d.fedbs?.net; const dd = pct(last(s), ago(s, 91));
+    if (dd == null) return null;
+    return { s: dd > c.move ? 1 : dd < -c.move ? -1 : 0, v: `${fmt(last(s) / 1000, 2)} T$`, why: `${sign(dd)}${fmt(dd)} % sur 3 mois (au ${s[s.length - 1][0]}). Au-delà de ±${n(c.move)} % = liquidité qui arrive ou qui se retire` };
+  } },
   longshort: { block: 'context', name: 'Ratio long/short comptes (OKX)', about: "Part des comptes acheteurs face aux vendeurs sur OKX : un excès d'un côté annonce souvent l'inverse.", f(d, c) {
     const v = last(d.longshort?.series); if (v == null) return null;
     return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `Contrarien : au-dessus de ${n(c.bear)} la foule est trop longue` };
@@ -164,6 +182,20 @@ const RULES = {
     return { s: v < c.bull ? 1 : v > c.bear ? -1 : 0, v: fmt(v, 2), why: `Revenus des mineurs : sous ${n(c.bull)} bas de cycle, au-dessus de ${n(c.bear)} surchauffe` };
   } },
 };
+
+// Régime de liquidité macro : direction du taux Fed, du bilan, de la liquidité nette et de M2
+export const LIQ_IDS = ['fedrate', 'fedbs', 'netliq', 'm2'];
+export function liquidityRegime(data, cfg = DEFAULTS) {
+  const rows = LIQ_IDS.map((id) => {
+    const c = { ...DEFAULTS.ind[id], ...(cfg.ind?.[id] || {}) };
+    let out = null;
+    try { out = RULES[id].f(data, c); } catch (e) { out = null; }
+    return { id, name: RULES[id].name, about: RULES[id].about, w: Number(c.w) || 0, ...(out || { s: null, v: 'indisponible', why: 'Source sans réponse lors de la dernière mise à jour' }) };
+  });
+  const ok = rows.filter((r) => r.s != null), sum = ok.reduce((a, r) => a + r.s, 0);
+  const label = ok.length < 2 ? 'Indisponible' : sum >= 2 ? 'Expansion' : sum <= -2 ? 'Contraction' : 'Mixte';
+  return { rows, sum, n: ok.length, label, s: label === 'Expansion' ? 1 : label === 'Contraction' ? -1 : label === 'Mixte' ? 0 : null };
+}
 
 export function evaluate(data, cfg = DEFAULTS) {
   const rows = Object.entries(RULES).map(([id, r]) => {

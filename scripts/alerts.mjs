@@ -2,7 +2,7 @@
 // Secrets GitHub : TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID. Sans eux, les alertes sont seulement notées dans site/alerts.json.
 // Usage : node scripts/alerts.mjs
 import { readFile, writeFile } from 'node:fs/promises';
-import { DEFAULTS, blendFunding, money } from '../site/score.js';
+import { DEFAULTS, blendFunding, money, liquidityRegime } from '../site/score.js';
 
 const read = (f, def) => readFile(new URL(f, import.meta.url), 'utf8').then(JSON.parse).catch(() => def);
 const cfg = await read('./alerts-config.json', {});
@@ -90,6 +90,20 @@ for (const w of walls) {
 for (const k of Object.keys(st.murs)) {
   const w = walls.find((x) => `${x.side}:${x.price}` === k);
   if (!w || Math.abs(w.pct) > ecart * 2) delete st.murs[k];
+}
+
+// 6. Liquidité macro : décision de taux de la Fed et changement de régime de liquidité
+const rs = d.fedrate?.series || [];
+const lastMove = rs.map((x, i) => [x, rs[i - 1]]).filter(([x, p]) => p && x[1] !== p[1]).at(-1);
+if (lastMove) {
+  const [[dt, hi, lo], [, before]] = lastMove;
+  if (st.fedJour && dt > st.fedJour) msgs.push({ key: 'fed', text: `La Fed ${hi > before ? 'MONTE' : 'BAISSE'} son taux de ${fr(Math.abs(hi - before), 2)} pt le ${new Date(dt + 'T12:00').toLocaleDateString('fr-FR')} : fourchette ${fr(lo, 2)} – ${fr(hi, 2)} %` });
+  st.fedJour = dt;
+}
+const rg = liquidityRegime(d);
+if (rg.label !== 'Indisponible') {
+  if (st.liquidite && st.liquidite !== rg.label) msgs.push({ key: 'liquidite', text: `Liquidité macro : passe de ${st.liquidite} à ${rg.label} (taux Fed, bilan, liquidité nette, M2)` });
+  st.liquidite = rg.label;
 }
 
 // Envoi : un seul message par passage
