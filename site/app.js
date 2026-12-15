@@ -131,7 +131,7 @@ function renderLiquidity() {
 function renderFloors() {
   const fl = floorsReading(data);
   const say = {
-    'Zone de plancher': `Le bitcoin est dans une zone qui a marqué tous les bas de cycle passés. <b>Bon moment pour garder ou renforcer le DCA</b>, sans chercher le point le plus bas : par le passé, le prix a pu rester dans cette zone plusieurs mois et descendre encore de 20 à 40 %.`,
+    'Zone de plancher': `Le bitcoin est dans une zone qui a marqué tous les bas de cycle passés. <b>Bon moment pour garder ou renforcer le DCA</b>, sans chercher le point le plus bas : par le passé, le prix a pu rester dans cette zone plusieurs mois et descendre encore de 25 à 45 %.`,
     "Proche d'un plancher": `Un repère sur ${fl.of} est touché : le marché se rapproche des niveaux de bas de cycle. <b>DCA normal, ordres limites étagés vers ces planchers.</b>`,
     'Loin des planchers': 'Aucun repère de bas de cycle n\'est touché : le prix est au-dessus des niveaux où le bitcoin a fait ses bottoms. <b>DCA normal.</b>',
     Indisponible: 'Données pas encore relevées : elles le seront au prochain passage du job.',

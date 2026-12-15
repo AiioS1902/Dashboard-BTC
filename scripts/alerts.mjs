@@ -119,7 +119,7 @@ function cross(key, level, marge, below, above) {
   st[key] = now;
 }
 const rpRow = fl.rows.find((r) => r.id === 'realized'), rpv = d.floors?.series?.at(-1)?.[2];
-const ep = (d.floors?.episodes || []).filter((e) => !e.ongoing && e.days >= 30);
+const ep = (d.floors?.episodes || []).filter((e) => !e.ongoing && e.days >= 60 && e.start >= '2013');
 // Premier passage : on donne la situation de départ une fois
 if (!st.prixRealise && rpv && pxNow) msgs.push({ key: 'prixRealise', text: `Suivi des planchers activé : BTC (${fr(pxNow)} $) est ${pxNow < rpv ? `${fr((1 - pxNow / rpv) * 100, 1)} % SOUS le` : `${fr((pxNow / rpv - 1) * 100, 1)} % au-dessus du`} prix réalisé (${fr(rpv)} $). Repères de bas de cycle touchés : ${fl.n} sur ${fl.of}. Tu seras prévenu quand il le franchira` });
 cross('prixRealise', rpv, cfg.prixRealiseMargePct ?? 1,

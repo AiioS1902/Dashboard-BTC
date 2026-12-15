@@ -254,9 +254,10 @@ export function floorsReading(d) {
     const gap = (p / rp - 1) * 100;
     const ep = d.floors.episodes || [];
     const cur = ep.find((e) => e.ongoing && gap < 0);
-    const past = ep.filter((e) => !e.ongoing && e.days >= 30);
+    // Grands bas de cycle depuis 2013 (2015, 2018-19, 2022) : passages d'au moins 2 mois ; 2011-2012 = marché trop petit
+    const past = ep.filter((e) => !e.ongoing && e.days >= 60 && e.start >= '2013');
     const lows = past.map((e) => -e.lowPct), lens = past.map((e) => e.days);
-    const hist = past.length ? `Lors des ${past.length} grands passages précédents, BTC est resté sous ce prix de ${duree(Math.min(...lens))} à ${duree(Math.max(...lens))}, et il est descendu jusqu'à ${fmt(Math.min(...lows), 0)} à ${fmt(Math.max(...lows), 0)} % en dessous.` : '';
+    const hist = past.length ? `Lors des ${past.length} grands bas de cycle depuis 2013 (${past.map((e) => e.lowDate.slice(0, 4)).join(', ')}), BTC est resté sous ce prix de ${duree(Math.min(...lens))} à ${duree(Math.max(...lens))}, et il est descendu entre ${fmt(Math.min(...lows), 0)} et ${fmt(Math.max(...lows), 0)} % en dessous au plus bas.` : '';
     const now = gap < 0
       ? `BTC (${k$(p)}) est ${fmt(-gap, 1)} % sous le prix réalisé (${k$(rp)}) : le détenteur moyen est en perte.${cur ? ` C'est le cas depuis le ${dfr(cur.start)} (${duree(cur.days)}), au plus bas ${fmt(-cur.lowPct, 0)} % dessous le ${dfr(cur.lowDate)}.` : ''} ${hist} Ce n'est donc pas un plancher exact, mais une zone où acheter en DCA a toujours bien payé à long terme.`
       : gap < 15
