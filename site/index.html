@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="tokens.css">
 <style>
 /* Alias utilisés par app.js (graphiques) : ils pointent vers les tokens */
-:root{--bg:var(--color-bg);--card:var(--color-surface);--ink:var(--color-text);--mute:var(--color-text-muted);--line:var(--color-border);--acc:var(--color-accent);--bull:var(--color-bull);--bear:var(--color-bear);--neu:var(--color-neutral);--ma50:var(--color-series-ma50);--ma200:var(--color-series-ma200);--mstr:var(--color-series-mstr);--ibit:var(--color-series-ibit);--real:var(--color-bull)}
+:root{--bg:var(--color-bg);--card:var(--color-surface);--ink:var(--color-text);--mute:var(--color-text-muted);--line:var(--color-border);--acc:var(--color-accent);--bull:var(--color-bull);--bear:var(--color-bear);--neu:var(--color-neutral);--ma50:var(--color-series-ma50);--ma200:var(--color-series-ma200);--mstr:var(--color-series-mstr);--ibit:var(--color-series-ibit);--real:var(--color-series-real)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-h) + var(--sp-4))}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
@@ -128,6 +128,11 @@ h3{font-family:var(--font-sans)}
 #floortest .scroll{background:var(--color-surface);border:var(--border-w) solid var(--color-border);border-radius:var(--radius-lg);padding:var(--sp-2) var(--sp-3);margin-top:var(--sp-3)}
 #floortest table{margin-top:0}
 #floortest table tr.best td{color:var(--color-text);background:color-mix(in srgb,var(--color-accent) 10%,transparent)}
+.defs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:var(--sp-3);margin:var(--sp-3) 0 0}
+.defs div{padding:var(--sp-3) var(--sp-4);border:var(--border-w) solid var(--color-border);border-radius:var(--radius-lg);background:var(--color-surface)}
+.defs dt{font-weight:var(--fw-medium);font-size:var(--fs-sm)}
+.defs dt i{display:inline-block;width:16px;height:3px;border-radius:var(--radius-pill);vertical-align:middle;margin-right:var(--sp-2)}
+.defs dd{margin:var(--sp-1) 0 0;font-size:var(--fs-xs);color:var(--color-text-muted);line-height:1.5}
 .legend i{display:inline-block;width:16px;height:3px;border-radius:var(--radius-pill);vertical-align:middle;margin-right:var(--sp-2)}
 .tip{position:absolute;pointer-events:none;background:var(--color-text);color:var(--color-bg);font:var(--fs-xs)/1.4 var(--font-mono);padding:8px 12px;border-radius:var(--radius-sm);white-space:nowrap;display:none;z-index:2;box-shadow:var(--shadow-pop)}
 
@@ -254,6 +259,10 @@ footer{max-width:var(--page-max);margin:0 auto;padding:var(--sp-8) var(--page-gu
   <svg id="psvg" role="img" aria-label="Prix du bitcoin et moyennes mobiles 50 et 200 jours"></svg>
   <div class="tip" id="ptip"></div>
 </div>
+<dl class="defs">
+  <div><dt><i style="background:var(--real)"></i>Prix réalisé</dt><dd>Le prix moyen auquel tous les bitcoins existants ont bougé pour la dernière fois : en gros, le prix d'achat moyen de tous les détenteurs. Calcul : prix du jour ÷ MVRV (source Coin Metrics, mis à jour chaque jour). Quand le prix passe dessous, le détenteur moyen est en perte : c'est arrivé à chaque bas de cycle.</dd></div>
+  <div><dt><i style="background:var(--bull)"></i><i style="background:var(--bear)"></i>Murs d'achat et de vente</dt><dd>De gros ordres posés à l'avance dans les carnets de Kraken, Coinbase, OKX et Binance. Toutes les 2 h, on regroupe les ordres par tranches de prix d'au moins 0,25 % du prix, arrondies à un montant rond (200 $ quand BTC vaut 45 000 $) ; un mur est une tranche qui contient au moins 3 fois plus de BTC qu'une tranche normale. Vert : ordres d'achat sous le prix (support) ; rouge : ordres de vente au-dessus (résistance). Trait plein et épais : mur durable, vu à au moins 6 des 12 derniers relevés (≈ 12 h sur 24 h) ; pointillé : mur récent. Détail dans la section Zones de liquidité.</dd></div>
+</dl>
 
 <details><summary>Niveaux de prix clés</summary><div class="scroll" id="levels"></div></details>
 

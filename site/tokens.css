@@ -27,6 +27,7 @@
   --c-pulse: #4d9bff;      /* bleu : MM 50 j */
   --c-solar: #f5c451;      /* jaune : MM 200 j */
   --c-ultra: #a88bff;      /* violet : IBIT */
+  --c-orchid: #ff5fd7;     /* magenta : prix réalisé */
 
   /* ---- 2. Couleurs sémantiques (sombre, clair) */
   --color-bg: light-dark(var(--c-paper), var(--c-void));
@@ -49,6 +50,7 @@
   --color-series-ma200: light-dark(#b07d00, var(--c-solar));
   --color-series-mstr: light-dark(#e04f0a, #ff8a4c);
   --color-series-ibit: light-dark(#6741d9, var(--c-ultra));
+  --color-series-real: light-dark(#c2188f, var(--c-orchid)); /* prix réalisé : distinct du vert des murs d'achat */
 
   /* ---- 3. Typographie */
   --font-display: "Unbounded", "Geist", system-ui, sans-serif;  /* titres, gros chiffres */
