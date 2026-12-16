@@ -242,15 +242,22 @@ function renderGex() {
   $('gexsum').innerHTML = `<div><div class="label">GEX total</div><strong>${musd(g.total, true)}</strong><br><span class="chip ${neg ? 's-1' : 's1'}">${neg ? 'Accélérateur' : 'Amortisseur'}</span></div><p>${gexReading(g).join('<br>')}<br><small>Situation : ${esc(pc)}.</small></p>`;
   // Graphique en barres : GEX net par prix d'exercice, à ±20 % du prix
   const svg = $('gexsvg'), tip = $('gextip');
-  const rows = g.strikes.filter((x) => Math.abs(x[0] / g.spot - 1) <= 0.2);
+  // Regroupés par tranches rondes (environ 30 barres sur ±20 %), car les prix d'exercice sont espacés irrégulièrement
+  const bin = [250, 500, 1000, 2000, 2500, 5000, 10000].find((b) => b >= g.spot * 0.4 / 32) || 10000;
+  const bins = new Map();
+  for (const x of g.strikes) {
+    if (Math.abs(x[0] / g.spot - 1) > 0.2) continue;
+    const k = Math.round(x[0] / bin) * bin, y = bins.get(k) || [k, 0, 0, 0, 0, 0];
+    for (let i = 1; i < 6; i++) y[i] += x[i];
+    bins.set(k, y);
+  }
+  const rows = [...bins.values()].sort((a, b) => a[0] - b[0]);
   const W = svg.clientWidth || 600, H = 300, L = 8, R = 70, T = 14, B = 24;
   let lo = Math.min(0, ...rows.map((x) => x[1])), hi = Math.max(0, ...rows.map((x) => x[1]));
   const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
   const k0 = g.spot * 0.8, k1 = g.spot * 1.2;
   const X = (k) => L + (k - k0) / (k1 - k0) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const gaps = rows.slice(1).map((x, i) => x[0] - rows[i][0]).filter((x) => x > 0);
-  const minGap = gaps.length ? Math.min(...gaps) : 1000;
-  const bw = Math.max(2, Math.min(28, (X(k0 + minGap) - X(k0)) * 0.7));
+  const bw = Math.max(2, Math.min(28, (X(k0 + bin) - X(k0)) * 0.7));
   let out = '';
   const gstep = 10 ** Math.floor(Math.log10((hi - lo) / 4)), gg = Math.ceil((hi - lo) / 4 / gstep) * gstep;
   for (let v = Math.ceil(lo / gg) * gg; v <= hi; v += gg) out += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"${v === 0 ? ' stroke-width="1.5"' : ''}/><text x="${W - R + 6}" y="${Y(v) + 4}" font-size="12" fill="var(--mute)">${musd(v)}</text>`;
@@ -269,9 +276,9 @@ function renderGex() {
     const k = k0 + (x - L) / (W - L - R) * (k1 - k0);
     const row = rows.reduce((b, y) => (!b || Math.abs(y[0] - k) < Math.abs(b[0] - k) ? y : b), null);
     if (!row) return;
-    tip.style.display = 'block';
-    tip.innerHTML = `Prix d'exercice ${fr(row[0])} $<br>GEX net ${musd(row[1], true)}<br>Calls ${musd(row[2], true)} · Puts ${musd(row[3], true)}<br>Open interest : ${fr(row[4])} BTC en calls, ${fr(row[5])} BTC en puts`;
-    const px = (X(row[0]) / W) * r.width; tip.style.left = `${Math.min(Math.max(8, px - tip.offsetWidth / 2), r.width - tip.offsetWidth)}px`; tip.style.top = '36px';
+    tip.style.display = 'block'; tip.style.whiteSpace = 'normal'; tip.style.maxWidth = `${Math.min(340, r.width - 16)}px`;
+    tip.innerHTML = `Prix d'exercice ${bin > 500 ? `${fr(row[0] - bin / 2)} à ${fr(row[0] + bin / 2)}` : fr(row[0])} $<br>GEX net ${musd(row[1], true)}<br>Calls ${musd(row[2], true)} · Puts ${musd(row[3], true)}<br>Open interest : ${fr(row[4])} BTC en calls, ${fr(row[5])} BTC en puts`;
+    const px = (X(row[0]) / W) * r.width; tip.style.left = `${Math.max(8, Math.min(px - tip.offsetWidth / 2, r.width - tip.offsetWidth - 8))}px`; tip.style.top = '36px';
   };
   hit.addEventListener('pointermove', move); hit.addEventListener('touchmove', move, { passive: true });
   hit.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
