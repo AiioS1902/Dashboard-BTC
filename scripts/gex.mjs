@@ -9,7 +9,7 @@
 // GEX > 0 : ils vendent la hausse et achètent la baisse (amortisseur). GEX < 0 : ils suivent le mouvement (accélérateur).
 
 const MONTHS = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
-// Échéances à 08:00 UTC sur Deribit, OKX et Bybit
+// Échéances à 08:00 UTC sur Deribit, OKX et Bybit (format des noms)
 export function parseExpiry(s) {
   let m = /^(\d{1,2})([A-Z]{3})(\d{2})$/.exec(s); // 27DEC26
   if (m) return Date.UTC(2000 + +m[3], MONTHS[m[2]], +m[1], 8);
@@ -80,6 +80,12 @@ export function computeGex(rows, S, now = Date.now(), opt = {}) {
   const big = near.filter((x) => Math.abs(x.net) >= 0.3 * maxAbs);
   const below = big.filter((x) => x.strike < S).sort((a, b) => b.strike - a.strike).map((x) => x.strike);
   const above = big.filter((x) => x.strike > S).sort((a, b) => a.strike - b.strike).map((x) => x.strike);
+  // Cible en cas de cassure : le plus gros niveau au-delà du premier niveau clé (là où les couvertures se calment)
+  const target = (side) => {
+    const first = side < 0 ? below[0] : above[0];
+    if (first == null) return null;
+    return near.filter((x) => (side < 0 ? x.strike < first : x.strike > first)).sort((a, b) => Math.abs(b.net) - Math.abs(a.net))[0]?.strike ?? null;
+  };
 
   // Max pain de la prochaine grosse échéance (celle qui a le plus d'open interest dans les 35 jours)
   const exp = new Map();
@@ -102,7 +108,7 @@ export function computeGex(rows, S, now = Date.now(), opt = {}) {
   const R = (x) => Math.round(x);
   return {
     spot: R(S), total: R(total), calls: R(calls), puts: R(puts), flip: flip && R(flip), callWall, putWall,
-    below: below.slice(0, 3), above: above.slice(0, 3),
+    below: below.slice(0, 3), above: above.slice(0, 3), downTarget: target(-1), upTarget: target(1),
     maxPain, maxPainDate: mainExp ? new Date(mainExp).toISOString() : null,
     nextExpiry: new Date(nextExp).toISOString(), nextShare: Math.round(absNext / absAll * 100),
     oiBtc: Object.fromEntries(Object.entries(oiBy).map(([k, v]) => [k, R(v)])),

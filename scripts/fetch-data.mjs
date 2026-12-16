@@ -481,7 +481,7 @@ d.book = await step('Zones de liquidité', async () => {
 
 // GEX : exposition gamma des teneurs de marché, à partir des options BTC (open interest + volatilité implicite).
 // Deribit (non agréé MiCA) : exception accordée par Bruno le 16/12/2026, lecture seule et uniquement pour le GEX,
-// car il détient l'essentiel des options BTC. OKX et Bybit (agréés MiCA) complètent. Hors jauges : repère de volatilité.
+// car il détient l'essentiel des options BTC. OKX (agréé MiCA) complète. Hors jauges : repère de volatilité.
 const opts = {};
 opts.Deribit = await step('Options Deribit', async () => {
   const j = await get('https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=BTC&kind=option');
@@ -495,18 +495,14 @@ opts.OKX = await step('Options OKX', async () => {
   const iv = new Map(sum.data.map((x) => [x.instId, +x.markVol]));
   return oi.data.map((x) => ({ ...parseOption(x.instId), oi: +x.oiCcy, iv: iv.get(x.instId), ex: 'OKX' }));
 });
-opts.Bybit = await step('Options Bybit', async () => {
-  const j = await get('https://api.bybit.com/v5/market/tickers?category=option&baseCoin=BTC');
-  if (j.retCode) throw new Error(j.retMsg);
-  return j.result.list.map((x) => ({ ...parseOption(x.symbol), oi: +x.openInterest, iv: +x.markIv, und: +x.underlyingPrice, ex: 'Bybit' }));
-});
+// Bybit (agréé MiCA) refuse les serveurs de GitHub (HTTP 403, testé le 16/12/2026) : non lu.
 d.gex = await step('GEX', async () => {
   const rows = Object.values(opts).filter(Boolean).flat().filter((r) => r.strike);
   if (!rows.length) throw new Error('aucune option lue');
   const S = d.price?.last || rows.find((r) => r.und)?.und;
   const g = computeGex(rows, S);
   if (!g) throw new Error('aucune option exploitable');
-  if (process.env.DEBUG_SOURCES) console.log('GEX', JSON.stringify({ ...g, strikes: g.strikes.length }), Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, v?.length ?? 'erreur'])));
+  if (process.env.DEBUG_SOURCES) console.log('GEX', JSON.stringify(g), Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, v?.length ?? 'erreur'])));
   // Historique : dernière valeur de chaque jour, pour situer le GEX du jour (percentile sur 90 jours)
   hist.gex = [...(hist.gex || []).filter((x) => x[0] !== today), [today, g.total]].slice(-400);
   const past = hist.gex.slice(-90).map((x) => x[1]);

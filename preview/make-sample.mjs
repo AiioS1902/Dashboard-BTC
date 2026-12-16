@@ -62,8 +62,8 @@ d.gex = (() => {
   for (const e of ['12DEC26', '18DEC26', '25DEC26', '29JAN27', '27MAR27']) for (let k = 36000; k <= 60000; k += 1000) {
     const expiry = parseOption(`BTC-${e}-${k}-C`).expiry, f = 1 + (rnd() + 0.5);
     rows.push({ strike: k, expiry, type: 'C', oi: (k >= 48000 ? 500 : k >= 46000 ? 250 : 40) * f * (k % 5000 ? 1 : 2.2), iv: 0.48, ex: k % 3 ? 'Deribit' : 'OKX' });
-    rows.push({ strike: k, expiry, type: 'P', oi: (k <= 47000 ? 350 : 40) * f * (k === 44000 ? 3 : k === 40000 ? 5 : k % 5000 ? 1 : 2) , iv: 0.55, ex: k % 3 ? 'Deribit' : 'Bybit' });
+    rows.push({ strike: k, expiry, type: 'P', oi: (k <= 47000 ? 350 : 40) * f * (k === 44000 ? 3 : k === 40000 ? 5 : k % 5000 ? 1 : 2) , iv: 0.55, ex: k % 3 ? 'Deribit' : 'OKX' });
   }
-  return { ...computeGex(rows, 46809, now), at: '2026-12-11T20:00:00Z', sources: ['Deribit', 'OKX', 'Bybit'], pct: null, days: 1 };
+  return { ...computeGex(rows, 46809, now), at: '2026-12-11T20:00:00Z', sources: ['Deribit', 'OKX'], pct: null, days: 1 };
 })();
 writeFileSync(new URL('./sample.json', import.meta.url), JSON.stringify(d));
