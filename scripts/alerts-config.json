@@ -13,5 +13,6 @@
   "zoneLiquiditeEcartPct": 2,
   "zoneLiquiditeMinPassages": 6,
   "prixRealiseMargePct": 1,
-  "coutProductionMargePct": 2
+  "coutProductionMargePct": 2,
+  "sourceEnPanneHeures": 24
 }

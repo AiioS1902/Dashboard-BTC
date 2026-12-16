@@ -137,6 +137,22 @@ if (rib?.cross) {
   st.hashRibbons = rib.cross.dt;
 }
 
+// 8. Surveillance des sources : une source en échec depuis plus de 24 h (seuil réglable), puis son retour
+const down = st.sourcesEnPanne || {}, nowIso = new Date().toISOString();
+const failing = new Set((d.errors || []).map((e) => e.source));
+for (const e of d.errors || []) {
+  const k = e.source; down[k] = down[k] || { depuis: nowIso, alerte: false };
+  if (!down[k].alerte && Date.now() - Date.parse(down[k].depuis) >= (cfg.sourceEnPanneHeures ?? 24) * 36e5) {
+    down[k].alerte = true;
+    msgs.push({ key: 'source', text: `Source en panne depuis plus de ${cfg.sourceEnPanneHeures ?? 24} h : ${k} (${e.message}). Les indicateurs qui en dépendent sont « indisponibles » sur la page` });
+  }
+}
+for (const k of Object.keys(down)) if (!failing.has(k)) {
+  if (down[k].alerte) msgs.push({ key: 'source', text: `Source rétablie : ${k}` });
+  delete down[k];
+}
+st.sourcesEnPanne = down;
+
 // Envoi : un seul message par passage
 const token = process.env.TELEGRAM_BOT_TOKEN, chat = process.env.TELEGRAM_CHAT_ID;
 const site = 'https://aiios1902.github.io/Dashboard-BTC/';

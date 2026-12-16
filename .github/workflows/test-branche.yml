@@ -15,6 +15,7 @@ jobs:
         with: { node-version: 22 }
       - name: Lire les sources
         run: node scripts/fetch-data.mjs
+        env: { DEBUG_SOURCES: '1' }
       - name: Alertes (sans Telegram)
         run: node scripts/alerts.mjs
       - name: Résumé des planchers
@@ -36,4 +37,18 @@ jobs:
           for (const r of f.rows) console.log('-', r.name, '|', r.chip, '|', r.v, '|', r.sub, '|', r.why);
           console.log('Alertes :', JSON.stringify(a.log.slice(0, 5).map((x) => x.text)));
           console.log('Taille data.json :', readFileSync('site/data.json').length);
+          console.log('funding :', JSON.stringify(d.funding));
+          console.log('bgeo :', JSON.stringify(d.bgeo), '| wma200 :', JSON.stringify(d.wma200));
+          "
+      - name: Recherche (variantes Tendance et prévision)
+        continue-on-error: true
+        run: node scripts/recherche.mjs
+      - name: Test sur le passé des jauges (sans enregistrer)
+        continue-on-error: true
+        run: |
+          node scripts/backtest.mjs
+          node --input-type=module -e "
+          import { readFileSync } from 'node:fs';
+          const b = JSON.parse(readFileSync('site/backtest.json', 'utf8'));
+          for (const k of ['reglage', 'verification', 'tout']) console.log(k, JSON.stringify(b.actuels[k]));
           "

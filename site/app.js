@@ -1,4 +1,4 @@
-import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orderLevels, predict, liquidityRegime, floorsReading } from './score.js';
+import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orderLevels, predict, liquidityRegime, floorsReading, freshness, reservePlan } from './score.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,11 +10,21 @@ const sig = (s, opp) => (s == null ? ['sx', 'Sans donnée']
 const signed = (x) => (x == null ? '–' : (x > 0 ? '+' : '') + x);
 const signedTxt = signed;
 let backtest = null, model = null, alerts = null;
-const KEY = 'tendance-btc-reglages';
+// v2 (16/12/2026) : nouveaux poids de la jauge Tendance ; les anciens réglages enregistrés sont ignorés
+const KEY = 'tendance-btc-reglages-v2';
+const BUDGET_KEY = 'tendance-btc-budget';
 
 let data = null;
 let floorRange = 'long';
 let cfg = loadCfg();
+let budget = (() => { try { return JSON.parse(localStorage.getItem(BUDGET_KEY)) || {}; } catch (e) { return {}; } })();
+// Date de la donnée d'une carte, avec « en retard » si elle a plus d'ancienneté que d'habitude
+const dfr = (dt) => new Date(dt + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+function freshTxt(f, building) {
+  if (!f) return '';
+  const st = f.dead ? ' <span class="stale">· trop ancienne : ne compte plus dans la jauge</span>' : f.late ? ' <span class="late">· en retard</span>' : '';
+  return `<p class="note">Donnée du ${dfr(f.date)}${f.lag ? ` (${esc(f.lag)})` : ''}${st}</p>`;
+}
 
 function loadCfg() {
   try { const c = JSON.parse(localStorage.getItem(KEY)); if (c && c.ind) return c; } catch (e) { /* stockage indisponible */ }
@@ -60,16 +70,15 @@ function render() {
   $('oneedle').style.left = `${((ev.opp ?? 0) + 100) / 2}%`;
   $('ocoverage').textContent = `${ev.oppCount.used} indicateurs sur ${ev.oppCount.weighted} ont répondu. À partir de +${oppHigh} opportunité forte, à ${oppLow} ou moins faible (marché cher).`;
   const wBlock = (id) => ev.rows.filter((r) => r.block === id).reduce((a, r) => a + r.w, 0);
-  $('blocks').innerHTML = ev.blocks.filter((b) => b.id !== 'context').map((b) => `<div class="blk"><h3>${esc(b.name)} · poids ${wBlock(b.id)}</h3>
+  $('blocks').innerHTML = ev.blocks.filter((b) => b.gauge).map((b) => `<div class="blk"><h3>${esc(b.name)} · poids ${wBlock(b.id)}</h3>
     <div class="n">${b.score == null ? '–' : (b.score > 0 ? '+' : '') + b.score}</div>
     <div class="bar"><b></b><i style="left:calc(${((b.score ?? 0) + 100) / 2}% - 1px)"></i></div><p>${esc(b.dca)}</p></div>`).join('');
 
   $('inds').innerHTML = BLOCKS.map((b) => `<h3 style="margin:22px 0 0;font-size:17px">${esc(b.name)}</h3><div class="grid">${ev.rows.filter((r) => r.block === b.id).map((r) => {
-    const [cls, txt] = sig(r.s, b.gauge === 'opp');
+    const [cls, txt] = r.building && !r.fresh?.dead ? ['sx', 'En construction'] : sig(r.s, b.gauge === 'opp' || b.id === 'cycle');
     return `<div class="ind"><div class="top"><h4>${esc(r.name)}</h4><span class="chip ${cls}">${txt}</span></div>
-      <div class="v">${esc(r.v)}</div><p>${esc(r.about || '')}</p><p>${esc(r.why)}</p>${r.alert ? `<p class="alert">${esc(r.alert)}</p>` : ''}<p>Poids ${r.w}</p></div>`;
+      <div class="v">${esc(r.v)}</div><p>${esc(r.about || '')}</p><p>${esc(r.why)}</p>${r.alert ? `<p class="alert">${esc(r.alert)}</p>` : ''}${freshTxt(r.fresh)}<p>Poids ${r.w}${r.w && r.building ? ' (pas compté pour l\'instant)' : ''}</p></div>`;
   }).join('')}</div>`).join('');
-  if (data.dvol?.value != null) $('inds').insertAdjacentHTML('beforeend', `<p class="note">Volatilité implicite Deribit (DVOL) : ${fr(data.dvol.value, 1)}, affichée seulement (Deribit n'est pas agréé MiCA).</p>`);
 
   renderPlan(ev);
   renderPrediction();
@@ -83,7 +92,9 @@ function render() {
     ['Strategy', data.holders?.mstr ? `${data.holders.mstr.source}, relu le ${data.holders.mstr.fetched}` : '–'], ['IBIT', data.holders?.ibit?.source || '–'],
     ['Liquidité Fed', data.fedbs?.net?.length ? `FRED, dernier point ${data.fedbs.net.at(-1)[0]} (publié chaque jeudi)` : '–'],
     ['Planchers', [data.floors && `prix réalisé : ${data.floors.source}`, data.miners && `hashrate : ${data.miners.source}`, data.puell && `Puell : ${data.puell.source}`].filter(Boolean).join(' · ') || '–'],
-    ['BGeometrics', data.bgeo?.date ? `lu le ${data.bgeo.date} (1 lecture par jour)` : '–'],
+    ['Funding', Object.keys(data.funding || {}).join(', ') || '–'],
+    ['BGeometrics', data.bgeo?.date ? `lu le ${data.bgeo.date} (1 lecture par jour), données du ${data.bgeo.asOf || '?'} : l'offre gratuite a 7 jours de décalage` : '–'],
+    ['MM 200 semaines', data.wma200 ? `${data.wma200.source}, au ${data.wma200.date}` : '–'],
   ].map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>`;
   drawPrice();
   renderLiquidity();
@@ -108,7 +119,7 @@ function renderLiquidity() {
   $('liq').innerHTML = rg.rows.map((r) => {
     const [c, txt] = r.s === 1 ? ['s1', 'Expansion'] : r.s === -1 ? ['s-1', 'Contraction'] : sig(r.s);
     return `<div class="ind"><div class="top"><h4>${esc(r.name)}</h4><span class="chip ${c}">${txt}</span></div>
-      <div class="v">${esc(r.v)}</div><p>${esc(r.about)}</p><p>${esc(r.why)}</p><p>Poids dans la tendance : ${r.w}${r.w ? '' : ' (affiché seulement, activable dans les réglages)'}</p></div>`;
+      <div class="v">${esc(r.v)}</div><p>${esc(r.about)}</p><p>${esc(r.why)}</p>${freshTxt(r.s == null ? null : freshness(r.id, data))}<p>Poids dans la tendance : ${r.w}${r.w ? '' : ' (affiché seulement, activable dans les réglages)'}</p></div>`;
   }).join('');
   const from = Date.now() - 3 * 365 * 864e5;
   // Taux en escalier : on répète l'ancienne valeur la veille de chaque changement
@@ -139,7 +150,7 @@ function renderFloors() {
   }[fl.label];
   // Repère qui a le mieux marqué les bottoms passés (test du job) et son niveau aujourd'hui
   const tb = data.floors?.test, tf = tb?.floors?.find((f) => f.id === tb.best), last = data.floors?.long?.at(-1), px = data.price?.last;
-  const bestNow = !tb || !last ? null : { realized: last[2], avg: last[3], full: last[3] && last[3] / (data.miners?.assumptions?.elecShare || 0.7), best: last[4] }[tb.best];
+  const bestNow = !tb || !last ? null : { realized: last[2], avg: last[3], full: last[3] && last[3] / (data.miners?.assumptions?.elecShare || 0.7), best: last[4], wma: last[5] }[tb.best];
   const bestTxt = tf && bestNow && px ? `<br>Meilleur repère sur les bottoms de ${tb.bottoms.map((b) => b.name).join(', ')} : <b>${esc(tf.name.toLowerCase())}</b>, aujourd'hui vers ${fr(bestNow)} $ (${bestNow > px ? '+' : ''}${fr((bestNow / px - 1) * 100, 0)} % par rapport au prix actuel).` : '';
   $('floorsum').className = `regime ${fl.s == null ? 'sx' : fl.s >= 1 ? 's1' : 's0'}`;
   $('floorsum').innerHTML = `<div><div class="label">Planchers historiques</div><strong>${esc(fl.label)}</strong></div><p>${say}<br><small>${fl.n} repère${fl.n > 1 ? 's' : ''} touché${fl.n > 1 ? 's' : ''} sur ${fl.of} : ${fl.rows.map((r) => `${esc(r.name.replace(/ des mineurs/, ''))} ${r.s == null ? '?' : r.touched ? '●' : '○'}`).join(' · ')}.${bestTxt}</small></p>`;
@@ -161,6 +172,7 @@ function renderFloors() {
     { name: 'Mineur moyen', color: 'var(--acc)', pts: long.map((x) => [x[0], x[3]]), width: w('avg') },
     { name: 'Complet', color: 'var(--ma200)', pts: long.map((x) => [x[0], x[3] && Math.round(x[3] / share)]), dash: true, width: w('full') },
     { name: 'Plus efficaces', color: 'var(--ibit)', pts: long.map((x) => [x[0], x[4]]), width: w('best') },
+    { name: 'MM 200 sem.', color: 'var(--ma50)', pts: long.map((x) => [x[0], x[5]]), width: w('wma') },
   ], kfmt, isLong ? 0 : from, isLong ? { log: true } : null);
   for (const b of document.querySelectorAll('[data-frange]')) b.classList.toggle('primary', b.dataset.frange === floorRange);
   const B = test?.floors?.find((f) => f.id === best);
@@ -204,17 +216,36 @@ function renderAlerts() {
   const log = alerts?.log || [];
   $('alertlog').innerHTML = `${alerts?.telegramOk ? '<p class="note">Telegram connecté : chaque alerte est envoyée sur ton téléphone.</p>' : '<p class="note">Telegram pas encore connecté : les alertes sont seulement listées ici.</p>'}
     ${log.length ? `<div class="scroll"><table><tr><th>Date</th><th>Alerte</th></tr>${log.slice(0, 15).map((x) => `<tr><td>${new Date(x.at).toLocaleString('fr-FR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(x.text)}</td></tr>`).join('')}</table></div>` : '<p class="note">Aucune alerte pour l\'instant.</p>'}
-    <p class="note">Alertes suivies : changement de zone d'une jauge, flux ETF d'au moins 500 M$ sur un jour, Fear &amp; Greed sous 10, MVRV au-dessus de 3,5, funding extrême, vente de Strategy ou achat de plus de 10 000 BTC, baisse d'IBIT d'au moins 1 % sur un jour, prix à moins de 2 % d'un mur durable, décision de taux de la Fed, changement du régime de liquidité macro, prix qui passe sous le prix réalisé ou repasse au-dessus, prix sous le coût de production des mineurs, début et fin de capitulation des mineurs (Hash Ribbons). Seuils réglables dans scripts/alerts-config.json ; une seule alerte tant que la situation ne change pas.</p>`;
+    <p class="note">Alertes suivies : changement de zone d'une jauge, flux ETF d'au moins 500 M$ sur un jour, Fear &amp; Greed sous 10, MVRV au-dessus de 3,5, funding extrême, vente de Strategy ou achat de plus de 10 000 BTC, baisse d'IBIT d'au moins 1 % sur un jour, prix à moins de 2 % d'un mur durable, décision de taux de la Fed, changement du régime de liquidité macro, prix qui passe sous le prix réalisé ou repasse au-dessus, prix sous le coût de production des mineurs, début et fin de capitulation des mineurs (Hash Ribbons), source de données en panne depuis plus de 24 h et son retour. Seuils réglables dans scripts/alerts-config.json ; une seule alerte tant que la situation ne change pas.</p>`;
 }
 
 // Aide au DCA : multiplicateur de la semaine et trois niveaux d'ordres limites
+const xTxt = (x) => fr(x, x % 1 ? 2 : 0).replace(/(,\d)0$/, '$1');
 function renderPlan(ev) {
   const plan = dcaPlan(ev, cfg), orders = orderLevels(data), p = data.price?.last;
-  $('plan').innerHTML = !plan ? '' : `<div><h3>DCA de la semaine</h3><div class="x">×${fr(plan.x, plan.x % 1 ? 2 : 0).replace(/0$/, '')}</div>
-    <p>ton montant habituel : ${esc(plan.why)} (opportunité ${signedTxt(ev.opp)}).</p>
+  const fl = floorsReading(data);
+  // Confirmation par les planchers historiques (ils ne comptent pas dans la jauge : même famille que le MVRV)
+  const conf = fl.label === 'Indisponible' ? '' : `<p>Planchers historiques : ${fl.n} repère${fl.n > 1 ? 's' : ''} touché${fl.n > 1 ? 's' : ''} sur ${fl.of}${plan && plan.x > 1 ? (fl.n >= 2 ? ' : ils confirment la zone d\'achat.' : ' : pas encore de confirmation par les planchers, garde une partie de ta réserve.') : '.'}</p>`;
+  const rp = plan ? reservePlan(plan.x, budget, data) : null;
+  const cur = (v) => `${fr(v)} €`;
+  const res = !plan ? '' : !rp
+    ? `<p><b>Ta réserve :</b> indique ton DCA habituel et ta réserve pour savoir combien de temps tu peux tenir ce rythme.</p>`
+    : plan.x <= 1 ? `<p><b>Ta réserve :</b> rien à puiser cette semaine (${cur(rp.amount)} au rythme ×${xTxt(plan.x)}).</p>`
+    : `<p><b>Ta réserve :</b> ×${xTxt(plan.x)} = ${cur(rp.amount * plan.x)} cette semaine, dont ${cur(rp.extra)} pris sur la réserve. À ce rythme, ta réserve de ${cur(rp.reserve)} tient <b>${fr(rp.weeks)} semaines</b>.
+      ${rp.weeks < rp.left ? `Le plus long passage sous le prix réalisé depuis 2013 a duré ${fr(rp.longest / 30.4)} mois${rp.ongoing ? ' (il en resterait environ ' + fr(rp.left / 4.35) + ' si celui-ci dure autant)' : ''} : pour tenir jusque-là, vise plutôt <b>×${xTxt(rp.xUse)}</b>.` : 'Elle tient plus longtemps que le plus long passage sous le prix réalisé depuis 2013 : rythme tenable.'}</p>`;
+  $('plan').innerHTML = !plan ? '' : `<div><h3>DCA de la semaine</h3><div class="x">×${xTxt(plan.x)}</div>
+    <p>ton montant habituel : ${esc(plan.why)} (opportunité ${signedTxt(ev.opp)}).</p>${conf}${res}
+    <p class="budget"><label>DCA habituel par semaine (€) <input type="number" min="0" step="10" id="bAmount" value="${esc(budget.amount ?? '')}"></label>
+    <label>Réserve disponible (€) <input type="number" min="0" step="100" id="bReserve" value="${esc(budget.reserve ?? '')}"></label>
+    <small>Gardés dans ce navigateur seulement.</small></p>
     <p>Règle : ×2 à partir de +80, ×1,5 à partir de +50, ×1 entre −50 et +50, ×0,75 jusqu'à −80, ×0,5 en dessous.</p></div>
     <div><h3>Ordres d'achat limites étagés</h3><ol>${orders.map((o) => `<li><b>${fr(o.v)} $</b> (${fr(o.pct, 1)} %) · ${esc(o.name)}</li>`).join('')}</ol>
-    <p>Supports sous le prix actuel (${p ? fr(p) : '–'} $). Par exemple : un tiers de ton budget d'ordres sur chaque niveau.</p></div>`;
+    <p>Supports sous le prix actuel (${p ? fr(p) : '–'} $), complétés par les creux habituels à 30 jours pour la volatilité du moment (voir la carte Volatilité 30 j). Par exemple : un tiers de ton budget d'ordres sur chaque niveau. La jauge Tendance ne dit pas jusqu'où le prix va baisser : la volatilité le dit mieux.</p></div>`;
+  for (const id of ['bAmount', 'bReserve']) $(id).addEventListener('change', () => {
+    budget = { amount: +$('bAmount').value || null, reserve: $('bReserve').value === '' ? null : +$('bReserve').value };
+    try { localStorage.setItem(BUDGET_KEY, JSON.stringify(budget)); } catch (e) { /* pas de stockage */ }
+    renderPlan(ev);
+  });
   const { levels } = keyLevels(data);
   $('levels').innerHTML = `<table><tr><th>Niveau</th><th>Prix</th><th>Écart</th><th>Ce que c'est</th></tr>${levels.map((l) => `<tr><td>${esc(l.name)}</td><td>${fr(l.v)} $</td><td>${p ? (l.v > p ? '+' : '') + fr((l.v / p - 1) * 100, 1) + ' %' : '–'}</td><td>${esc(l.about)}</td></tr>`).join('')}</table>
     <p class="note">Au-dessus du prix : résistances (beaucoup d'acteurs y retrouveraient leur mise). En dessous : supports.</p>`;
@@ -226,11 +257,14 @@ function renderPrediction() {
   if (!pr) { $('pscore').textContent = '–'; $('plabel').textContent = ''; $('pcoverage').textContent = "Le modèle n'a pas encore été entraîné : il le sera au prochain passage du job."; return; }
   const pc = Math.round(pr.p * 100);
   $('pscore').textContent = `${pc} %`;
-  $('plabel').textContent = pc >= 60 ? 'Plutôt haussière' : pc <= 40 ? 'Plutôt baissière' : 'Incertaine';
-  $('plabel').className = sig(pc >= 60 ? 1 : pc <= 40 ? -1 : 0)[0];
+  // Test 2017-2026 : seules les prévisions de 60 % ou plus se sont vérifiées (≈ 72 % de hausses). Sous 60 %, le résultat
+  // est proche du hasard ou instable selon les années : la page dit alors « Pas de signal » au lieu d'afficher une pente.
+  const nb = model.validation?.global?.parNiveau?.find((b) => b.name === 'Plus de 60 %');
+  $('plabel').textContent = pc >= 60 ? 'Plutôt haussière' : 'Pas de signal';
+  $('plabel').className = pc >= 60 ? 's1' : 'sx';
   $('pneedle').style.left = `${pc}%`;
   const v = model.validation?.global;
-  $('pcoverage').textContent = v ? `Testée sans tricher sur ${model.validation.periode} (chaque année prédite avec un modèle qui ne la connaissait pas) : bonne direction ${fr(v.bonneDirection, 1)} % du temps, contre ${fr(v.toujoursHausse, 1)} % en pariant toujours sur la hausse.` : '';
+  $('pcoverage').textContent = v ? `${pc >= 60 ? `Quand le modèle a dit 60 % ou plus, le prix était plus haut 90 jours après dans ${nb?.hausseObservee != null ? fr(nb.hausseObservee, 0) : '–'} % des cas.` : `Sous 60 %, le modèle ne s'est pas montré fiable sur le passé : ce chiffre ne doit pas guider tes achats.`} Testé sans tricher sur ${model.validation.periode} (chaque année prédite avec un modèle qui ne la connaissait pas).` : '';
   const levels = (v?.parNiveau || []).map((b) => `<tr><td>${esc(b.name)}</td><td>${fr(b.jours)}</td><td>${b.hausseObservee == null ? '–' : fr(b.hausseObservee, 0) + ' %'}</td><td>${b.rendementMoyen == null ? '–' : (b.rendementMoyen > 0 ? '+' : '') + fr(b.rendementMoyen, 1) + ' %'}</td></tr>`).join('');
   $('pwhy').innerHTML = `<p class="note">Ce qui pèse le plus aujourd'hui (vers la hausse ▲ ou la baisse ▼) :</p>
     <ul>${pr.parts.slice(0, 5).map((x) => `<li>${x.ctb >= 0 ? '▲' : '▼'} ${esc(x.name)}${x.missing ? ' (donnée absente)' : ''}</li>`).join('')}</ul>
