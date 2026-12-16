@@ -22,10 +22,15 @@ jobs:
         run: |
           node --input-type=module -e "
           import { readFileSync } from 'node:fs';
-          import { floorsReading } from './site/score.js';
+          import { floorsReading, leverageReading, positionsWindow } from './site/score.js';
           const d = JSON.parse(readFileSync('site/data.json', 'utf8'));
           const a = JSON.parse(readFileSync('site/alerts.json', 'utf8'));
           console.log('Erreurs :', JSON.stringify(d.errors));
+          const lv = leverageReading(d);
+          console.log('Levier :', lv.label, lv.score, JSON.stringify({ dd: lv.dd, ch7: lv.ch7, ch30: lv.ch30, px30: lv.px30, top: lv.top, f: lv.f }));
+          for (const r of lv.rows) console.log('-', r.name, '|', r.v, '|', r.why);
+          for (const h of [24, 72, 168, 720, null]) { const w = positionsWindow(d, h); console.log('fenêtre', h, JSON.stringify({ btc: w?.btc, avg: w?.avg, longsLoss: w?.longsLoss, shortsLoss: w?.shortsLoss, share: w?.share })); }
+          console.log('OI 90 j :', JSON.stringify(d.positions?.oi?.slice(-90).filter((x, i) => i % 7 === 0)));
           console.log('floors :', d.floors?.source, d.floors?.series?.length, 'points, dernier', JSON.stringify(d.floors?.series?.at(-1)));
           console.log('episodes :', JSON.stringify(d.floors?.episodes));
           console.log('miners :', d.miners?.source, d.miners?.series?.length, JSON.stringify(d.miners?.series?.at(-1)), JSON.stringify(d.miners?.assumptions?.eff));

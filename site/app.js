@@ -1,4 +1,4 @@
-import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orderLevels, predict, liquidityRegime, floorsReading, freshness, reservePlan } from './score.js';
+import { BLOCKS, DEFAULTS, evaluate, dcaReading, money, dcaPlan, keyLevels, orderLevels, predict, liquidityRegime, floorsReading, freshness, reservePlan, positionsWindow, leverageReading } from './score.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,6 +16,7 @@ const BUDGET_KEY = 'tendance-btc-budget';
 
 let data = null;
 let floorRange = 'long';
+let posWin = 168;
 let cfg = loadCfg();
 let budget = (() => { try { return JSON.parse(localStorage.getItem(BUDGET_KEY)) || {}; } catch (e) { return {}; } })();
 // Date de la donnée d'une carte, avec « en retard » si elle a plus d'ancienneté que d'habitude
@@ -99,6 +100,7 @@ function render() {
   drawPrice();
   renderLiquidity();
   renderFloors();
+  renderLeverage();
   renderBook();
   renderAlerts();
   renderHolders();
@@ -196,6 +198,91 @@ function renderFloors() {
     <li>Coût complet ≈ électricité ÷ ${fr(a.elecShare, 1)} (machines, locaux et personnel en plus).</li>
     ${a.bestEff ? `<li><b>Mineurs les plus efficaces</b> : machines de dernière génération (<b>${fr(a.bestEff, 1)} J/TH</b> aujourd'hui ; ${a.bestEffTable.map(([dt, v]) => `${dt.slice(0, 4)} ${fr(v, 1)}`).join(', ')} J/TH) et électricité à <b>${fr(a.bestKwh, 2)} $/kWh</b> (hydroélectricité, gaz torché, contrats longs). C'est le prix sous lequel presque plus personne ne gagne d'argent.</li>` : ''}</ul>
     <p class="note">Hypothèses modifiables dans scripts/fetch-data.mjs (bloc COST).</p>` : '';
+}
+
+// Positions à levier : lecture du jour (purgé ou non), profil des prix d'entrée, historique de l'OI
+function renderLeverage() {
+  const p = data.positions;
+  if (!p?.entries) { $('levsum').className = 'regime sx'; $('levsum').innerHTML = '<p>Positions pas encore relevées : elles le seront au prochain passage du job.</p>'; $('possvg').innerHTML = ''; return; }
+  const lv = leverageReading(data);
+  const [cls] = sig(lv.s);
+  const say = {
+    'Capitulation du levier': "Les paris à levier ont été massivement liquidés, le prix a chuté et les vendeurs à découvert paient : c'est le profil des grands bas (mars 2020, juin et novembre 2022). <b>Bon moment pour renforcer le DCA</b>, même si le prix peut encore faire un dernier creux.",
+    'Levier purgé': "Une grande partie des paris à levier a été fermée ou liquidée : le marché est plus sain, il reste moins de positions fragiles à faire sauter. <b>Contexte favorable au DCA</b>, un bottom devient possible (pas garanti).",
+    'Purge partielle': "Le levier a commencé à baisser mais le nettoyage n'est pas complet : une nouvelle vague de liquidations reste possible. <b>DCA normal, ordres limites étagés plus bas.</b>",
+    'Purge légère': "Le levier a un peu reculé, sans vrai nettoyage : la majorité des paris est toujours là. <b>DCA normal, ordres limites étagés plus bas.</b>",
+    'Levier encore élevé': "Beaucoup de paris à levier sont toujours ouverts : une baisse peut encore déclencher des ventes forcées en cascade. Ce n'est pas encore une capitulation. <b>DCA normal, sans renforcer ; garder de la réserve pour une purge.</b>",
+    Indisponible: 'Historique pas encore assez long.',
+  }[lv.label];
+  const sp = (x) => `${x > 0 ? '+' : ''}${fr(x, 0)}`;
+  const ratio = p.ratio?.at(-1)?.[1];
+  const ratioTxt = ratio ? ` Gros comptes OKX : ${fr(ratio, 2)} BTC en long pour 1 en short (${ratio > 1.2 ? 'ils penchent à la hausse' : ratio < 0.83 ? 'ils penchent à la baisse' : 'équilibré'}).` : '';
+  $('levsum').className = `regime ${cls}`;
+  $('levsum').innerHTML = `<div><div class="label">Levier du marché</div><strong>${esc(lv.label)}</strong></div><p>${say}<br><small>${lv.rows.map((r) => `${esc(r.name)} : <b>${esc(r.v)}</b> ${r.s > 0 ? '▲' : r.s < 0 ? '▼' : '='} ${esc(r.why)}`).join('<br>')}${lv.rows.length ? `<br>Open interest en BTC : ${sp(lv.ch7)} % sur 7 j, ${sp(lv.ch30)} % sur 30 j (prix ${sp(lv.px30)} % sur 30 j).${ratioTxt}` : ''}</small></p>`;
+  for (const b of document.querySelectorAll('[data-pwin]')) b.classList.toggle('primary', +b.dataset.pwin === posWin);
+  drawPositions();
+  const kb = (v, full) => (full ? `${fr(v)} BTC` : `${fr(v / 1000)} k`);
+  lineChart('oisvg', 'oitip', [{ name: 'OI', color: 'var(--acc)', pts: (p.oi || []).map((x) => [x[0], x[1]]) }], kb, Date.now() - 365 * 864e5);
+  $('posmeth').innerHTML = `<ul class="note">
+    <li>Aucune plateforme ne publie gratuitement le prix d'entrée de chaque position. On l'estime avec l'historique de l'open interest (nombre de BTC engagés) du perpétuel BTC-USDT d'OKX, relevé chaque heure sur 60 jours et chaque jour avant (depuis le ${dfr(p.from)}).</li>
+    <li>Quand l'open interest monte, de nouveaux contrats sont ouverts au prix du moment. Chaque contrat a un acheteur (long) et un vendeur (short) entrés au <b>même prix</b> : c'est pourquoi une seule barre par tranche. Au-dessus du prix actuel, le long est en perte (vert vif) ; en dessous, c'est le short (rouge vif).</li>
+    <li>Quand l'open interest baisse, des contrats sont fermés ou liquidés, sans qu'on sache lesquels : on retire la même proportion de chaque tranche. Dans la réalité, les positions en perte sont fermées plus souvent (liquidations), donc les zones vives sont sans doute un peu surestimées.</li>
+    <li>${fr(p.before)} BTC sur ${fr(p.oiBtc)} (${fr((p.before / p.oiBtc) * 100, 0)} %) ont été ouverts avant le début de l'historique : leur prix d'entrée est inconnu et ils ne sont pas dans le profil.</li>
+    <li>OKX est l'une des trois plus grosses plateformes de perpétuels BTC : son profil donne une bonne idée du marché, pas un chiffre exact. Binance n'est pas lisible depuis les serveurs de mise à jour, Hyperliquid ne publie pas d'historique d'open interest.</li>
+    <li>Les repères de la lecture du jour (−12 % et −25 % depuis le plus haut à 90 j, funding à 0) sont des ordres de grandeur tirés des purges passées, pas des seuils testés : c'est pour cela que ce bloc ne compte pas dans les jauges.</li></ul>
+    <p class="note">Relevé du ${new Date(p.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}, prix OKX ${fr(p.price)} $. Source : ${esc(p.source)}.</p>`;
+}
+
+function drawPositions() {
+  const svg = $('possvg'), tip = $('postip'), p = data.positions;
+  const w = positionsWindow(data, posWin || null);
+  const lab = { 24: '24 h', 72: '3 jours', 168: '7 jours', 720: '30 jours', 0: 'le début du suivi' }[posWin];
+  if (!w?.btc) { svg.innerHTML = '<text x="16" y="40" fill="var(--mute)" font-size="14">Aucune position ouverte sur cette période encore ouverte</text>'; $('pwinsum').innerHTML = ''; return; }
+  $('pwinsum').innerHTML = `<p class="note" style="padding:0 var(--sp-2)">Ouvertes depuis ${lab} et encore ouvertes : <b>${fr(w.btc)} BTC</b> (${fr(w.usd / 1e6)} M$), soit ${fr(w.share, 0)} % des paris en cours sur OKX. Prix d'entrée moyen <b>${fr(w.avg)} $</b> (prix actuel ${fr(w.price)} $). <b>Longs en perte : ${fr(w.longsLoss, 0)} %</b> · <b>shorts en perte : ${fr(w.shortsLoss, 0)} %</b>.</p>`;
+  // Tranches : 0,5 % à 99,5 % des BTC (les entrées extrêmes isolées écraseraient le graphique)
+  const sorted = w.rows.slice().sort((a, b) => a[1] - b[1]);
+  const q = (f) => { let acc = 0; for (const e of sorted) { acc += e[2]; if (acc >= f * w.btc) return e[1]; } return sorted.at(-1)[1]; };
+  let lo = Math.min(q(0.005), w.price), hi = Math.max(q(0.995), w.price);
+  const step = [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000].find((s) => (hi - lo) / s <= 45) || 20000;
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step + (hi % step === 0 ? step : 0);
+  const n = Math.max(1, Math.round((hi - lo) / step));
+  const bins = Array.from({ length: n }, (_, i) => ({ p0: lo + i * step, btc: 0, usd: 0 }));
+  let out = 0;
+  for (const [, px, qty] of w.rows) { const i = Math.floor((px - lo) / step); if (i < 0 || i >= n) { out += qty; continue; } bins[i].btc += qty; bins[i].usd += qty * px; }
+  const W = svg.clientWidth || 600, H = 420, L = 64, R = 16, T = 8, B = 24;
+  const max = Math.max(...bins.map((b) => b.usd)) || 1;
+  const Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B), X = (v) => L + (v / max) * (W - L - R);
+  const bh = Math.max(1, (H - T - B) / n - 1);
+  let g = '';
+  const lstep = step * Math.ceil(n / 12);
+  for (let v = Math.ceil(lo / lstep) * lstep; v <= hi; v += lstep) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${Y(v) + 4}" font-size="12" fill="var(--mute)" text-anchor="end">${fr(v)}</text>`;
+  const usdStep = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((s) => max / 1e6 / s <= 4) || 2000;
+  for (let v = usdStep; v * 1e6 <= max; v += usdStep) g += `<text x="${X(v * 1e6)}" y="${H - 6}" font-size="12" fill="var(--mute)" text-anchor="middle">${fr(v)} M$</text><line x1="${X(v * 1e6)}" x2="${X(v * 1e6)}" y1="${T}" y2="${H - B}" stroke="var(--line)" stroke-dasharray="2 4"/>`;
+  for (const b of bins) {
+    if (!b.usd) continue;
+    const mid = b.p0 + step / 2, up = b.p0 >= w.price, dn = b.p0 + step <= w.price;
+    const col = up ? 'var(--bull)' : dn ? 'var(--bear)' : 'var(--mute)';
+    g += `<rect x="${L}" y="${Y(b.p0 + step) + 0.5}" width="${Math.max(1, X(b.usd) - L)}" height="${bh}" fill="${col}" opacity="0.85" rx="1"/>`;
+  }
+  const yp = Y(w.price);
+  g += `<line x1="${L}" x2="${W - R}" y1="${yp}" y2="${yp}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - R}" y="${yp - 5}" font-size="12" fill="var(--ink)" text-anchor="end">Prix ${fr(w.price)} $</text>`;
+  if (w.avg >= lo && w.avg <= hi) g += `<path d="M${L - 2},${Y(w.avg)} l-6,-5 v10 z" fill="var(--acc)"><title>Prix d'entrée moyen ${fr(w.avg)} $</title></path>`;
+  g += `<rect x="0" y="0" width="${W}" height="${H}" fill="transparent" class="hit"/>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = g;
+  const hit = svg.querySelector('.hit');
+  const move = (ev) => {
+    const r = svg.getBoundingClientRect(), y = ((ev.touches?.[0] || ev).clientY - r.top) * (H / r.height);
+    const v = lo + (1 - (y - T) / (H - T - B)) * (hi - lo), b = bins[Math.floor((v - lo) / step)];
+    if (!b) { tip.style.display = 'none'; return; }
+    const who = b.p0 >= w.price ? 'les longs sont en perte, les shorts en gain' : b.p0 + step <= w.price ? 'les shorts sont en perte, les longs en gain' : 'au niveau du prix';
+    tip.style.display = 'block';
+    tip.textContent = `${fr(b.p0)} – ${fr(b.p0 + step)} $ : ${b.btc ? `${fr(b.btc, b.btc < 10 ? 1 : 0)} BTC (${fr(b.usd / 1e6, 1)} M$) encore ouverts` : 'rien'} · ${who}`;
+    tip.style.left = `${Math.min(Math.max(8, r.width / 2 - tip.offsetWidth / 2), r.width - tip.offsetWidth)}px`; tip.style.top = `${Math.max(4, (y / H) * r.height - 44)}px`;
+  };
+  hit.addEventListener('pointermove', move); hit.addEventListener('touchmove', move, { passive: true });
+  hit.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+  if (out > 0.02 * w.btc) $('pwinsum').insertAdjacentHTML('beforeend', `<p class="note" style="padding:0 var(--sp-2)">${fr(out)} BTC entrés à des prix extrêmes sont hors du graphique.</p>`);
 }
 
 // Zones de liquidité : murs d'ordres des carnets, relevés à chaque passage du job
@@ -454,8 +541,9 @@ function renderHolders() {
   $('holdersnote').textContent = "Strategy : historique complet de ses achats. IBIT : nombre de BTC relevé chaque jour sur le site d'iShares (l'historique se construit depuis la mise en ligne) ; prix moyen estimé avec les flux nets cumulés publiés par SoSoValue. Une baisse rapide des BTC détenus signale des ventes ou des retraits massifs.";
 }
 
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-pwin]'); if (b && data) { posWin = +b.dataset.pwin; renderLeverage(); } });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-frange]'); if (b && data) { floorRange = b.dataset.frange; renderFloors(); } });
-const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); renderHistory(); renderLiquidity(); renderFloors(); }); ro.observe($('psvg'));
+const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); renderHistory(); renderLiquidity(); renderFloors(); renderLeverage(); }); ro.observe($('psvg'));
 
 (async () => {
   if (window.SAMPLE_DATA) {

@@ -122,7 +122,7 @@ h3{font-family:var(--font-sans)}
 
 /* ---- Graphiques */
 .chart{padding:var(--sp-4) var(--sp-3) var(--sp-2);margin-top:var(--sp-5);position:relative}
-.chart svg{display:block;width:100%;height:300px}
+.chart svg{display:block;width:100%;height:300px}.chart svg.tall{height:420px}
 .chart svg text{font-family:var(--font-mono);font-size:11px}
 .legend{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-5);font-size:var(--fs-xs);color:var(--color-text-muted);padding:0 var(--sp-2) var(--sp-3)}
 .range{display:flex;gap:var(--sp-2);padding:0 var(--sp-2)}.range button{margin:0 0 var(--sp-2);min-height:32px;padding:0 var(--sp-4);font-size:var(--fs-xs)}
@@ -192,7 +192,7 @@ footer{max-width:var(--page-max);margin:0 auto;padding:var(--sp-8) var(--page-gu
 <nav class="nav" aria-label="Navigation principale">
   <a class="brand" href="#top"><i aria-hidden="true">₿</i>Tendance BTC</a>
   <div class="links">
-    <a href="#jauges">Jauges</a><a href="#historique">Historique</a><a href="#prix">Prix</a><a href="#macro">Macro</a><a href="#planchers">Planchers</a><a href="#liquidite">Liquidité</a><a href="#indicateurs">Indicateurs</a><a href="#flux-etf">ETF</a><a href="#detenteurs">Détenteurs</a><a href="#reglages">Réglages</a>
+    <a href="#jauges">Jauges</a><a href="#historique">Historique</a><a href="#prix">Prix</a><a href="#macro">Macro</a><a href="#planchers">Planchers</a><a href="#levier">Levier</a><a href="#liquidite">Liquidité</a><a href="#indicateurs">Indicateurs</a><a href="#flux-etf">ETF</a><a href="#detenteurs">Détenteurs</a><a href="#reglages">Réglages</a>
   </div>
   <button class="theme" id="theme" type="button" aria-label="Basculer thème clair / sombre" title="Thème clair / sombre"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 1.75a7.25 7.25 0 0 1 0 14.5z" fill="currentColor"/></svg></button>
 </nav>
@@ -310,6 +310,23 @@ footer{max-width:var(--page-max);margin:0 auto;padding:var(--sp-8) var(--page-gu
 </div>
 <details><summary>Passages sous le prix réalisé depuis 2011</summary><div id="floorhist"></div></details>
 <details><summary>Hypothèses du coût de production</summary><div id="floorhyp"></div></details>
+
+<h2 id="levier">Positions à levier : long / short</h2>
+<p class="note">Les paris à levier (contrats perpétuels) encore ouverts. Quand il y en a beaucoup, une baisse déclenche des liquidations en chaîne ; quand ils ont été « purgés », le marché est plus sain et les bas de cycle deviennent possibles. Affiché seulement : ne compte pas dans les jauges.</p>
+<div class="regime" id="levsum"></div>
+<div class="chart">
+  <div class="legend"><span><i style="background:var(--bull)"></i>Entrées au-dessus du prix : longs en perte (coincés)</span><span><i style="background:var(--bear)"></i>Entrées sous le prix : shorts en perte (coincés)</span><span><i style="background:var(--ink)"></i>Prix actuel</span></div>
+  <div class="range"><button data-pwin="24">24 h</button><button data-pwin="72">3 j</button><button data-pwin="168">7 j</button><button data-pwin="720">30 j</button><button data-pwin="0">Tout</button></div>
+  <div id="pwinsum"></div>
+  <svg id="possvg" class="tall" role="img" aria-label="Profil des prix d'entrée des positions à levier encore ouvertes"></svg>
+  <div class="tip" id="postip"></div>
+</div>
+<div class="chart">
+  <div class="legend"><span><i style="background:var(--acc)"></i>Open interest OKX en BTC (paris ouverts)</span></div>
+  <svg id="oisvg" role="img" aria-label="Historique de l'open interest en BTC"></svg>
+  <div class="tip" id="oitip"></div>
+</div>
+<details><summary>Comment ce profil est estimé, et ses limites</summary><div id="posmeth"></div></details>
 
 <h2 id="liquidite">Zones de liquidité</h2>
 <p class="note">Gros ordres en attente dans les carnets de Kraken, Coinbase, OKX et Binance : les murs d'achat peuvent freiner une baisse (supports), les murs de vente une hausse (résistances). Utile pour placer tes ordres limites juste au-dessus d'un mur d'achat durable.</p>
