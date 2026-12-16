@@ -2,7 +2,7 @@
  "state": {
   "tendance": "Baissière",
   "opportunite": "Forte",
-  "etfJour": "2026-12-14",
+  "etfJour": "2026-12-15",
   "fngBas": true,
   "mvrvBas": true,
   "mstrJour": "2026-12-14",
@@ -12,7 +12,8 @@
   "liquidite": "Mixte",
   "prixRealise": "dessous",
   "coutProduction": "dessous",
-  "hashRibbons": "2026-11-24"
+  "hashRibbons": "2026-11-24",
+  "sourcesEnPanne": {}
  },
  "log": [
   {
@@ -46,5 +47,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-16T04:44:05.286Z"
+ "updated": "2026-12-16T06:24:06.105Z"
 }
