@@ -1,5 +1,6 @@
 // Données d'exemple pour l'aperçu : valeurs du 11/12/2026 réelles, historiques simulés.
 import { writeFileSync } from 'node:fs';
+import { computeGex, parseOption } from '../scripts/gex.mjs';
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
 const day = (i) => new Date(Date.UTC(2026, 11, 11) - i * 864e5).toISOString().slice(0, 10);
 const walk = (n, end, vol, drift) => { const a = [end]; for (let i = 1; i < n; i++) a.push(a[i - 1] * (1 - drift + rnd() * vol)); return a.reverse().map((v, i) => [day(n - 1 - i), v]); };
@@ -55,4 +56,14 @@ const d = {
   })(),
   errors: [], binanceStatus: "exemple (sur le vrai site : lu depuis ton navigateur)",
 };
+// GEX d'exemple : options simulées (gros paquet de puts à 44 k et 40 k, calls au-dessus de 48 k)
+d.gex = (() => {
+  const now = Date.UTC(2026, 11, 11, 20), rows = [];
+  for (const e of ['12DEC26', '18DEC26', '25DEC26', '29JAN27', '27MAR27']) for (let k = 36000; k <= 60000; k += 1000) {
+    const expiry = parseOption(`BTC-${e}-${k}-C`).expiry, f = 1 + (rnd() + 0.5);
+    rows.push({ strike: k, expiry, type: 'C', oi: (k >= 48000 ? 500 : k >= 46000 ? 250 : 40) * f * (k % 5000 ? 1 : 2.2), iv: 0.48, ex: k % 3 ? 'Deribit' : 'OKX' });
+    rows.push({ strike: k, expiry, type: 'P', oi: (k <= 47000 ? 350 : 40) * f * (k === 44000 ? 3 : k === 40000 ? 5 : k % 5000 ? 1 : 2) , iv: 0.55, ex: k % 3 ? 'Deribit' : 'Bybit' });
+  }
+  return { ...computeGex(rows, 46809, now), at: '2026-12-11T20:00:00Z', sources: ['Deribit', 'OKX', 'Bybit'], pct: null, days: 1 };
+})();
 writeFileSync(new URL('./sample.json', import.meta.url), JSON.stringify(d));

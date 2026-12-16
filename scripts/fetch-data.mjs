@@ -2,6 +2,7 @@
 // Node 20+, sans dépendance. Usage : node scripts/fetch-data.mjs
 import { readFile, writeFile } from 'node:fs/promises';
 import { evaluate, predict } from '../site/score.js';
+import { computeGex, parseOption } from './gex.mjs';
 
 const OUT = new URL('../site/data.json', import.meta.url);
 const HIST = new URL('../site/history.json', import.meta.url);
@@ -476,6 +477,41 @@ d.book = await step('Zones de liquidité', async () => {
       ex: Object.fromEntries(Object.entries(w.ex).map(([k, v]) => [k, Math.round(v * 10) / 10])),
     })).sort((a, b) => b.price - a.price),
   };
+});
+
+// GEX : exposition gamma des teneurs de marché, à partir des options BTC (open interest + volatilité implicite).
+// Deribit (non agréé MiCA) : exception accordée par Bruno le 16/12/2026, lecture seule et uniquement pour le GEX,
+// car il détient l'essentiel des options BTC. OKX et Bybit (agréés MiCA) complètent. Hors jauges : repère de volatilité.
+const opts = {};
+opts.Deribit = await step('Options Deribit', async () => {
+  const j = await get('https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=BTC&kind=option');
+  return j.result.map((x) => ({ ...parseOption(x.instrument_name), oi: +x.open_interest, iv: +x.mark_iv / 100, und: +x.underlying_price, ex: 'Deribit' }));
+});
+opts.OKX = await step('Options OKX', async () => {
+  const [sum, oi] = await Promise.all([
+    get('https://www.okx.com/api/v5/public/opt-summary?uly=BTC-USD'),
+    get('https://www.okx.com/api/v5/public/open-interest?instType=OPTION&uly=BTC-USD'),
+  ]);
+  const iv = new Map(sum.data.map((x) => [x.instId, +x.markVol]));
+  return oi.data.map((x) => ({ ...parseOption(x.instId), oi: +x.oiCcy, iv: iv.get(x.instId), ex: 'OKX' }));
+});
+opts.Bybit = await step('Options Bybit', async () => {
+  const j = await get('https://api.bybit.com/v5/market/tickers?category=option&baseCoin=BTC');
+  if (j.retCode) throw new Error(j.retMsg);
+  return j.result.list.map((x) => ({ ...parseOption(x.symbol), oi: +x.openInterest, iv: +x.markIv, und: +x.underlyingPrice, ex: 'Bybit' }));
+});
+d.gex = await step('GEX', async () => {
+  const rows = Object.values(opts).filter(Boolean).flat().filter((r) => r.strike);
+  if (!rows.length) throw new Error('aucune option lue');
+  const S = d.price?.last || rows.find((r) => r.und)?.und;
+  const g = computeGex(rows, S);
+  if (!g) throw new Error('aucune option exploitable');
+  if (process.env.DEBUG_SOURCES) console.log('GEX', JSON.stringify({ ...g, strikes: g.strikes.length }), Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, v?.length ?? 'erreur'])));
+  // Historique : dernière valeur de chaque jour, pour situer le GEX du jour (percentile sur 90 jours)
+  hist.gex = [...(hist.gex || []).filter((x) => x[0] !== today), [today, g.total]].slice(-400);
+  const past = hist.gex.slice(-90).map((x) => x[1]);
+  return { ...g, at: new Date().toISOString(), sources: Object.keys(opts).filter((k) => opts[k]?.length),
+    pct: past.length >= 20 ? Math.round(past.filter((v) => v <= g.total).length / past.length * 100) : null, days: past.length };
 });
 
 // Score calculé avec les réglages par défaut (pour l'historique et les alertes de l'étape 4)

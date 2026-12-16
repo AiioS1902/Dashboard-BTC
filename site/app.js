@@ -100,6 +100,7 @@ function render() {
   renderLiquidity();
   renderFloors();
   renderBook();
+  renderGex();
   renderAlerts();
   renderHolders();
 }
@@ -209,6 +210,84 @@ function renderBook() {
       <td class="${w.side === 'bid' ? 's1' : 's-1'}">${w.side === 'bid' ? 'Achat (support)' : 'Vente (résistance)'}</td><td class="nw">${fr(w.price)} $</td><td class="nw">${w.pct > 0 ? '+' : ''}${fr(w.pct, 1)} %</td>
       <td class="nw">${fr(w.btc)} BTC<br><small class="note">${fr(w.usd / 1e6, 1)} M$ · ×${fr(w.ratio, 1)}</small></td><td>${w.seen >= 6 ? '<b>Durable</b>' : 'Récent'}<br><small class="note">${w.seen} relevé${w.seen > 1 ? 's' : ''} / ${b.passages}</small></td><td><small>${esc(exNames(w.ex))}</small></td></tr>`).join('')}</table></div>
     <p class="note">Limites de la version gratuite : une photo toutes les 2 h, donc les ordres posés puis retirés entre deux photos (spoofing) passent inaperçus, et un mur peut disparaître avant que le prix l'atteigne. Profondeur lue : ${Object.entries(b.cover || {}).map(([k, c]) => `${k} ${fr(c.bas, 1)} % / +${fr(c.haut, 1)} %`).join(' · ')} (au-delà de ±15 % non compté).</p>`;
+}
+
+// GEX : exposition gamma des teneurs de marché (options Deribit, OKX, Bybit), relevée à chaque passage du job
+const musd = (v, full) => { const a = Math.abs(v); if (a < 500) return '0 $'; return `${v < 0 ? '−' : v > 0 && full ? '+' : ''}${a >= 1e9 ? fr(a / 1e9, 1) + ' Md' : a >= 1e6 ? fr(a / 1e6, a >= 1e7 ? 0 : 1) + ' M' : fr(a / 1e3) + ' k'} $`; };
+const kusd = (v) => `${fr(v)} $`;
+function gexReading(g) {
+  const neg = g.total < 0, S = g.spot;
+  const under = g.flip && S < g.flip, over = g.flip && S > g.flip;
+  const lines = [];
+  lines.push(neg
+    ? `Les teneurs de marché sont en <b>gamma négatif</b> (${musd(g.total)}) : pour rester couverts, ils doivent <b>vendre quand le prix baisse et acheter quand il monte</b>. Ils amplifient donc les mouvements : une cassure peut aller vite et loin.`
+    : `Les teneurs de marché sont en <b>gamma positif</b> (${musd(g.total, true)}) : pour rester couverts, ils <b>achètent les baisses et vendent les hausses</b>. Ils freinent les mouvements : le prix a tendance à rester dans une fourchette.`);
+  if (g.flip) lines.push(`Seuil de bascule vers ${kusd(g.flip)} : ${under ? `le prix (${kusd(S)}) est <b>en dessous</b>, dans la zone où les mouvements s'accélèrent ; repasser au-dessus calmerait le marché.` : over ? `le prix (${kusd(S)}) est <b>au-dessus</b>, dans la zone amortie ; passer en dessous rendrait le marché plus nerveux.` : ''}`);
+  // Niveaux clés : gros prix d'exercice les plus proches sous le prix, puis le suivant (cible possible en cas de cassure)
+  const dn = g.below || [], up = g.above || [];
+  if (dn[0]) lines.push(`À la baisse, niveau clé : <b>${kusd(dn[0])}</b>. ${dn[1] ? `S'il casse${neg ? ', les couvertures peuvent pousser vite' : ', le prochain gros niveau est'} vers <b>${kusd(dn[1])}</b>.` : neg ? "S'il casse, pas d'autre gros niveau d'options juste en dessous : la baisse a moins de freins." : ''}`);
+  if (up[0]) lines.push(`À la hausse, niveau clé : <b>${kusd(up[0])}</b>${up[1] ? `, puis ${kusd(up[1])}` : ''}.`);
+  lines.push(neg
+    ? `<b>Pour ton DCA :</b> garde ton rythme, et étage tes ordres limites plus bas${dn[1] || g.putWall ? `, vers ${kusd(dn[1] || g.putWall)}` : ''} : en gamma négatif, les mèches vers ces niveaux sont plus probables. Évite d'acheter d'un coup sur un rebond brutal.`
+    : `<b>Pour ton DCA :</b> rien à changer ; peu de mèches attendues, des ordres limites proches du prix ont plus de chances d'être exécutés${g.putWall ? ` (support d'options vers ${kusd(g.putWall)})` : ''}.`);
+  return lines;
+}
+function renderGex() {
+  const g = data.gex;
+  if (!g?.strikes) { $('gexsum').className = 'regime sx'; $('gexsum').innerHTML = '<div><div class="label">GEX</div><strong>Indisponible</strong></div><p>Options pas encore relevées : elles le seront au prochain passage du job.</p>'; $('gexsvg').innerHTML = ''; return; }
+  const neg = g.total < 0, at = new Date(g.at);
+  const pc = g.pct == null ? `historique en construction (${g.days} jour${g.days > 1 ? 's' : ''} sur 20 nécessaires)` : `plus bas que ${100 - g.pct} % des 90 derniers jours`;
+  $('gexsum').className = `regime ${neg ? 's-1' : 's1'}`;
+  $('gexsum').innerHTML = `<div><div class="label">GEX total</div><strong>${musd(g.total, true)}</strong><br><span class="chip ${neg ? 's-1' : 's1'}">${neg ? 'Accélérateur' : 'Amortisseur'}</span></div><p>${gexReading(g).join('<br>')}<br><small>Situation : ${esc(pc)}.</small></p>`;
+  // Graphique en barres : GEX net par prix d'exercice, à ±20 % du prix
+  const svg = $('gexsvg'), tip = $('gextip');
+  const rows = g.strikes.filter((x) => Math.abs(x[0] / g.spot - 1) <= 0.2);
+  const W = svg.clientWidth || 600, H = 300, L = 8, R = 70, T = 14, B = 24;
+  let lo = Math.min(0, ...rows.map((x) => x[1])), hi = Math.max(0, ...rows.map((x) => x[1]));
+  const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
+  const k0 = g.spot * 0.8, k1 = g.spot * 1.2;
+  const X = (k) => L + (k - k0) / (k1 - k0) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const gaps = rows.slice(1).map((x, i) => x[0] - rows[i][0]).filter((x) => x > 0);
+  const minGap = gaps.length ? Math.min(...gaps) : 1000;
+  const bw = Math.max(2, Math.min(28, (X(k0 + minGap) - X(k0)) * 0.7));
+  let out = '';
+  const gstep = 10 ** Math.floor(Math.log10((hi - lo) / 4)), gg = Math.ceil((hi - lo) / 4 / gstep) * gstep;
+  for (let v = Math.ceil(lo / gg) * gg; v <= hi; v += gg) out += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"${v === 0 ? ' stroke-width="1.5"' : ''}/><text x="${W - R + 6}" y="${Y(v) + 4}" font-size="12" fill="var(--mute)">${musd(v)}</text>`;
+  // Labels X : un montant rond tous les ~60 px
+  const lstep = [500, 1000, 2000, 2500, 5000, 10000, 20000].find((s) => X(k0 + s) - X(k0) >= 56) || 20000;
+  for (let k = Math.ceil(k0 / lstep) * lstep; k <= k1; k += lstep) out += `<text x="${X(k)}" y="${H - 6}" font-size="12" fill="var(--mute)" text-anchor="middle">${fr(k / 1000, k % 1000 ? 1 : 0)} k</text>`;
+  for (const [k, v] of rows) out += `<rect x="${(X(k) - bw / 2).toFixed(1)}" y="${Math.min(Y(v), Y(0)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, Math.abs(Y(v) - Y(0))).toFixed(1)}" rx="2" fill="var(--${v < 0 ? 'bear' : 'bull'})" data-k="${k}"/>`;
+  const vline = (k, color, dash, lab) => (k && k > k0 && k < k1 ? `<line x1="${X(k)}" x2="${X(k)}" y1="${T}" y2="${H - B}" stroke="${color}" stroke-width="1.5"${dash ? ` stroke-dasharray="${dash}"` : ''}><title>${lab} : ${fr(k)} $</title></line>` : '');
+  out += vline(g.maxPain, 'var(--ma200)', '2 3', 'Max pain') + vline(g.flip, 'var(--acc)', '6 4', 'Seuil de bascule') + vline(g.spot, 'var(--ink)', '', 'Prix actuel');
+  out += `<rect x="0" y="0" width="${W}" height="${H}" fill="transparent" class="hit"/>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = out;
+  const hit = svg.querySelector('.hit');
+  const move = (ev) => {
+    const r = svg.getBoundingClientRect(), x = ((ev.touches?.[0] || ev).clientX - r.left) * (W / r.width);
+    const k = k0 + (x - L) / (W - L - R) * (k1 - k0);
+    const row = rows.reduce((b, y) => (!b || Math.abs(y[0] - k) < Math.abs(b[0] - k) ? y : b), null);
+    if (!row) return;
+    tip.style.display = 'block';
+    tip.innerHTML = `Prix d'exercice ${fr(row[0])} $<br>GEX net ${musd(row[1], true)}<br>Calls ${musd(row[2], true)} · Puts ${musd(row[3], true)}<br>Open interest : ${fr(row[4])} BTC en calls, ${fr(row[5])} BTC en puts`;
+    const px = (X(row[0]) / W) * r.width; tip.style.left = `${Math.min(Math.max(8, px - tip.offsetWidth / 2), r.width - tip.offsetWidth)}px`; tip.style.top = '36px';
+  };
+  hit.addEventListener('pointermove', move); hit.addEventListener('touchmove', move, { passive: true });
+  hit.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+  const dt = (iso, h) => new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', ...(h ? { hour: '2-digit', minute: '2-digit' } : {}) });
+  $('gexnote').innerHTML = `Relevé du ${at.toLocaleDateString('fr-FR')} à ${at.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}, prix ${fr(g.spot)} $, options à moins de 90 jours. Open interest lu : ${Object.entries(g.oiBtc).map(([k, v]) => `${esc(k)} ${fr(v)} BTC`).join(' · ')}.`
+    + `${g.maxPain ? ` Max pain de l'échéance du ${dt(g.maxPainDate)} : <b>${fr(g.maxPain)} $</b> (${g.maxPain > g.spot ? '+' : ''}${fr((g.maxPain / g.spot - 1) * 100, 1)} % du prix).` : ''}`
+    + ` Prochaine échéance : ${dt(g.nextExpiry, true)} ; elle porte ${g.nextShare} % du gamma, qui disparaît à ce moment-là (le paysage peut alors changer).`;
+  $('gexhelp').innerHTML = `<ul class="note">
+    <li><b>Qui sont les teneurs de marché ?</b> Les professionnels qui vendent les options aux autres (Deribit, OKX, Bybit). Ils ne veulent pas parier sur le prix : ils se couvrent en achetant ou vendant des BTC au fil des mouvements. Ce sont ces achats et ventes forcés que le GEX mesure.</li>
+    <li><b>Ce que dit le chiffre :</b> le montant de BTC (en dollars) qu'ils doivent acheter ou vendre si le prix bouge de 1 %. −50 M$ veut dire : si le prix baisse de 1 %, ils doivent vendre environ 50 M$ de BTC, ce qui pousse encore à la baisse.</li>
+    <li><b>GEX positif (barres vertes) = amortisseur.</b> Ils achètent quand ça baisse et vendent quand ça monte : le prix est souvent « aimanté » par les gros prix d'exercice et reste dans une fourchette. Volatilité plutôt faible.</li>
+    <li><b>GEX négatif (barres rouges) = accélérateur.</b> Ils vendent quand ça baisse et achètent quand ça monte : les mouvements s'auto-entretiennent. Si un niveau important casse, le prix peut aller vite jusqu'au gros niveau suivant (ton exemple : casser 44 000 $ peut ouvrir la route vers 40 000 $ s'il y a là un gros paquet de puts). Volatilité plutôt forte, dans les deux sens : les rebonds aussi peuvent être brutaux.</li>
+    <li><b>Seuil de bascule :</b> le prix où le GEX total changerait de signe. Au-dessus, marché plutôt calme ; en dessous, plutôt nerveux.</li>
+    <li><b>Max pain :</b> le prix où les acheteurs d'options perdraient le plus à l'échéance. Le prix s'en rapproche parfois juste avant l'échéance, mais ce n'est pas une cible garantie.</li>
+    <li><b>Limites :</b> on suppose que les teneurs de marché ont acheté les calls et vendu les puts (c'est le cas le plus courant, mais pas toujours). Les options des ETF (IBIT) et du CME ne sont pas comptées. Le paysage change à chaque échéance (chaque vendredi à 9 h, heure de Paris, et surtout en fin de mois). Le GEX dit <b>comment</b> le prix risque de bouger, pas <b>dans quel sens</b>.</li>
+  </ul>`;
+  $('gextable').innerHTML = `<table><tr><th>Prix d'exercice</th><th>Écart</th><th>GEX net</th><th>Calls</th><th>Puts</th><th>Open interest (BTC)</th></tr>${g.strikes.filter((x) => x[4] + x[5] >= 1).map((x) => `<tr><td class="nw">${fr(x[0])} $</td><td class="nw">${x[0] > g.spot ? '+' : ''}${fr((x[0] / g.spot - 1) * 100, 1)} %</td><td class="nw ${x[1] < 0 ? 's-1' : 's1'}">${musd(x[1], true)}</td><td class="nw">${musd(x[2], true)}</td><td class="nw">${musd(x[3], true)}</td><td class="nw">${fr(x[4])} C · ${fr(x[5])} P</td></tr>`).join('')}</table>`;
 }
 
 // Dernières alertes notées par le job (envoyées sur Telegram si les secrets sont configurés)
@@ -455,7 +534,7 @@ function renderHolders() {
 }
 
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-frange]'); if (b && data) { floorRange = b.dataset.frange; renderFloors(); } });
-const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); renderHistory(); renderLiquidity(); renderFloors(); }); ro.observe($('psvg'));
+const ro = new ResizeObserver(() => { if (!data) return; drawPrice(); renderHolders(); renderHistory(); renderLiquidity(); renderFloors(); renderGex(); }); ro.observe($('psvg'));
 
 (async () => {
   if (window.SAMPLE_DATA) {
