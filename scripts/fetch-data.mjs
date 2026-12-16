@@ -88,6 +88,40 @@ d.longshort = await step('Long/short OKX', async () => {
   return { series: j.data.map((r) => [day(+r[0]), +r[1]]).reverse().slice(-60) };
 });
 
+// Positions à levier encore ouvertes : OI horaire et journalier du perpétuel BTC-USDT d'OKX
+// (prix d'entrée estimés, voir scripts/positions.mjs) et ratio long/short des gros comptes
+d.positions = await step('Positions OKX', async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Pages de 100 lignes, de la plus récente à la plus ancienne (OKX : 5 requêtes / 2 s)
+  const paged = async (q, max) => {
+    const out = []; let end = '';
+    while (out.length < max) {
+      const j = await get(`https://www.okx.com/api/v5/rubik/stat/${q}&limit=100${end ? `&end=${end}` : ''}`);
+      const rows = (j.data || []).filter((r) => !end || +r[0] < +end);
+      if (!rows.length) break;
+      out.push(...rows); end = rows.at(-1)[0];
+      await sleep(450);
+    }
+    return out.map((r) => r.map(Number)).sort((a, b) => a[0] - b[0]);
+  };
+  const oiq = 'contracts/open-interest-history?instId=BTC-USDT-SWAP';
+  const daily = await paged(`${oiq}&period=1D`, 400);
+  const hourly = await paged(`${oiq}&period=1H`, 24 * 60);
+  if (process.env.DEBUG_SOURCES) console.log('OI OKX', daily.length, 'jours', hourly.length, 'heures', JSON.stringify(daily[0]), JSON.stringify(hourly.at(-1)));
+  const { buildPositions } = await import('./positions.mjs');
+  const p = buildPositions(daily, hourly);
+  // Historique de l'OI en BTC (enlève l'effet du prix) et en $
+  p.oi = daily.map((r) => [day(r[0]), Math.round(r[2]), Math.round(r[3] / 1e6)]);
+  if (hourly.length) p.oi.push([day(hourly.at(-1)[0]), Math.round(hourly.at(-1)[2]), Math.round(hourly.at(-1)[3] / 1e6)]);
+  p.oi = p.oi.filter((x, i, a) => i === a.length - 1 || x[0] !== a[i + 1][0]);
+  p.oiHourly = hourly.slice(-24 * 30).map((r) => [r[0], Math.round(r[2])]);
+  p.ratio = await get('https://www.okx.com/api/v5/rubik/stat/contracts/long-short-position-ratio-contract-top-trader?instId=BTC-USDT-SWAP&period=1D&limit=90')
+    .then((j) => j.data.map((r) => [day(+r[0]), +r[1]]).reverse()).catch((e) => { console.error('ratio gros comptes', e.message); return null; });
+  p.source = 'OKX, perpétuel BTC-USDT';
+  if (process.env.DEBUG_SOURCES) console.log('positions', JSON.stringify({ ...p, entries: p.entries.length, oi: p.oi.slice(-3), oiHourly: p.oiHourly.length, ratio: p.ratio?.slice(-3) }));
+  return p;
+});
+
 // Dominance : valeur du jour, historique construit par le job
 d.dominance = await step('Dominance CoinPaprika', async () => {
   const j = await get('https://api.coinpaprika.com/v1/global');

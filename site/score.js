@@ -281,7 +281,7 @@ export function liquidityRegime(data, cfg = DEFAULTS) {
 // ---------- Planchers historiques ----------
 // Repères touchés à chaque bas de cycle : prix réalisé, coût de production des mineurs, Puell Multiple, Hash Ribbons.
 // Affichés seulement : poids 0 dans les deux jauges.
-const dfr = (dt) => new Date(dt + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+const dfrLong = (dt) => new Date(dt + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 const k$ = (v) => `${fmt(v / 1000, 1)} k$`;
 const plural = (x, w) => `${fmt(x, 0)} ${w}${x > 1 ? 's' : ''}`;
 const duree = (days) => (days < 60 ? plural(days, 'jour') : `${fmt(days / 30.4, 0)} mois`);
@@ -300,7 +300,7 @@ export function floorsReading(d) {
     const lows = past.map((e) => -e.lowPct), lens = past.map((e) => e.days);
     const hist = past.length ? `Lors des ${past.length} grands bas de cycle depuis 2013 (${past.map((e) => e.lowDate.slice(0, 4)).join(', ')}), BTC est resté sous ce prix de ${duree(Math.min(...lens))} à ${duree(Math.max(...lens))}, et il est descendu entre ${fmt(Math.min(...lows), 0)} et ${fmt(Math.max(...lows), 0)} % en dessous au plus bas.` : '';
     const now = gap < 0
-      ? `BTC (${k$(p)}) est ${fmt(-gap, 1)} % sous le prix réalisé (${k$(rp)}) : le détenteur moyen est en perte.${cur ? ` C'est le cas depuis le ${dfr(cur.start)} (${duree(cur.days)}), au plus bas ${fmt(-cur.lowPct, 0)} % dessous le ${dfr(cur.lowDate)}.` : ''} ${hist} Ce n'est donc pas un plancher exact, mais une zone où acheter en DCA a toujours bien payé à long terme.`
+      ? `BTC (${k$(p)}) est ${fmt(-gap, 1)} % sous le prix réalisé (${k$(rp)}) : le détenteur moyen est en perte.${cur ? ` C'est le cas depuis le ${dfrLong(cur.start)} (${duree(cur.days)}), au plus bas ${fmt(-cur.lowPct, 0)} % dessous le ${dfrLong(cur.lowDate)}.` : ''} ${hist} Ce n'est donc pas un plancher exact, mais une zone où acheter en DCA a toujours bien payé à long terme.`
       : gap < 15
         ? `BTC (${k$(p)}) n'est que ${fmt(gap, 1)} % au-dessus du prix réalisé (${k$(rp)}) : il s'approche de la zone des bas de cycle. ${hist}`
         : `BTC (${k$(p)}) est ${fmt(gap, 0)} % au-dessus du prix réalisé (${k$(rp)}) : loin du plancher, le détenteur moyen est en gain. ${hist}`;
@@ -349,9 +349,9 @@ export function floorsReading(d) {
     const since = cross ? Math.round((Date.parse(ms.at(-1)[0]) - Date.parse(cross.dt)) / 864e5) : null;
     const buy = !capit && cross?.up && since <= 45;
     const now = capit
-      ? `Capitulation des mineurs en cours depuis le ${cross ? dfr(cross.dt) : '–'} : la puissance de calcul baisse (moyenne 30 j sous la 60 j), des machines s'éteignent. Le signal d'achat classique arrive quand la moyenne 30 j repasse au-dessus : la page et Telegram te le diront.`
-      : buy ? `Fin de capitulation le ${dfr(cross.dt)} : la moyenne 30 j est repassée au-dessus de la 60 j. Historiquement l'un des meilleurs moments pour acheter (fin 2018, fin 2022).`
-      : `Pas de capitulation : le hashrate progresse normalement (moyenne 30 j au-dessus de la 60 j${cross ? ` depuis le ${dfr(cross.dt)}` : ''}).`;
+      ? `Capitulation des mineurs en cours depuis le ${cross ? dfrLong(cross.dt) : '–'} : la puissance de calcul baisse (moyenne 30 j sous la 60 j), des machines s'éteignent. Le signal d'achat classique arrive quand la moyenne 30 j repasse au-dessus : la page et Telegram te le diront.`
+      : buy ? `Fin de capitulation le ${dfrLong(cross.dt)} : la moyenne 30 j est repassée au-dessus de la 60 j. Historiquement l'un des meilleurs moments pour acheter (fin 2018, fin 2022).`
+      : `Pas de capitulation : le hashrate progresse normalement (moyenne 30 j au-dessus de la 60 j${cross ? ` depuis le ${dfrLong(cross.dt)}` : ''}).`;
     rows.push({ id: 'ribbons', name: 'Hash Ribbons', touched: capit || buy, s: buy ? 1 : capit ? 0.5 : 0,
       chip: buy ? "Signal d'achat" : capit ? 'Capitulation' : 'Normal', v: `${fmt(m30, 0)} EH/s`, sub: `MM30 vs MM60 ${fmt(m60, 0)} EH/s (${m30 >= m60 ? '+' : ''}${fmt((m30 / m60 - 1) * 100, 1)} %)`,
       about: 'Compare la puissance de calcul des mineurs sur 30 et 60 jours : quand la 30 j passe dessous, des mineurs abandonnent ; quand elle repasse au-dessus, la capitulation est finie.',
@@ -574,4 +574,53 @@ export function predict(d, model) {
     z += ctb; parts.push({ k, name: FEATURES[k] || k, ctb, missing: v == null });
   });
   return { p: 1 / (1 + Math.exp(-z)), parts: parts.sort((a, b) => Math.abs(b.ctb) - Math.abs(a.ctb)) };
+}
+
+// Positions à levier encore ouvertes (estimées depuis l'OI d'OKX, voir scripts/positions.mjs).
+// win : nombre d'heures (positions ouvertes depuis moins de win heures), null = tout l'historique connu.
+export function positionsWindow(d, win) {
+  const p = d.positions; if (!p?.entries?.length) return null;
+  const t0 = win ? Date.parse(p.at) - win * 36e5 : -Infinity;
+  const rows = p.entries.filter((e) => e[0] > t0);
+  let btc = 0, usd = 0, above = 0, below = 0;
+  for (const [, px, q] of rows) { btc += q; usd += q * px; if (px > p.price) above += q; else if (px < p.price) below += q; }
+  return { rows, btc, usd, avg: btc ? usd / btc : null, above, below, price: p.price,
+    // Un long est en perte s'il est entré au-dessus du prix, un short s'il est entré en dessous
+    longsLoss: btc ? (above / btc) * 100 : null, shortsLoss: btc ? (below / btc) * 100 : null, share: p.oiBtc ? (btc / p.oiBtc) * 100 : null };
+}
+
+// Lecture du jour : le levier est-il encore élevé, en cours de purge, ou déjà purgé ?
+// Repères (non backtestés, affichés seulement, hors jauges) :
+//  - recul de l'OI en BTC depuis son plus haut sur 90 jours : −12 % = purge partielle, −25 % = purge forte ;
+//  - funding moyen 7 j : 0 ou négatif = les longs ne paient plus pour rester (levier acheteur nettoyé) ;
+//  - beaucoup de longs récents (30 j) encore en perte alors que l'OI n'a pas baissé = carburant pour une nouvelle cascade.
+export function leverageReading(d) {
+  const p = d.positions, oi = p?.oi || [];
+  if (oi.length < 30) return { label: 'Indisponible', s: null, rows: [] };
+  const lastOi = oi.at(-1)[1], last90 = oi.slice(-91), top = last90.reduce((m, x) => (x[1] > m[1] ? x : m));
+  const dd = (lastOi / top[1] - 1) * 100;
+  const ago = (n) => oi[Math.max(0, oi.length - 1 - n)];
+  const ch7 = (lastOi / ago(7)[1] - 1) * 100, ch30 = (lastOi / ago(30)[1] - 1) * 100;
+  const pxOf = (x) => (x[2] * 1e6) / x[1];
+  const px30 = (pxOf(oi.at(-1)) / pxOf(ago(30)) - 1) * 100;
+  const f = blendFunding(d.funding)?.avg7d;
+  const w30 = positionsWindow(d, 720);
+  const rows = [];
+  let s = 0;
+  const ddS = dd <= -25 ? 2 : dd <= -12 ? 1 : dd >= -5 ? -1 : 0; s += ddS;
+  rows.push({ name: 'Open interest vs plus haut 90 j', v: `${sign(dd)}${fmt(dd, 0)} %`, s: ddS,
+    why: `${fmt(lastOi, 0)} BTC engagés aujourd'hui contre ${fmt(top[1], 0)} BTC le ${new Date(top[0] + 'T12:00').toLocaleDateString('fr-FR')}. ${dd <= -25 ? 'Gros nettoyage : un quart des paris ou plus a été fermé ou liquidé.' : dd <= -12 ? 'Une partie du levier est partie, sans purge complète.' : dd >= -5 ? 'Le levier est resté au plus haut : rien n\'a été nettoyé.' : 'Léger recul du levier.'}` });
+  if (f != null) {
+    const fs = f <= 0 ? 1 : f >= 0.01 ? -1 : 0; s += fs;
+    rows.push({ name: 'Funding moyen 7 j', v: `${fmt(f, 4)} % / 8 h`, s: fs,
+      why: f <= 0 ? 'Les vendeurs à découvert paient : les acheteurs à levier ont été chassés, ce qui accompagne souvent les bas.' : f >= 0.01 ? 'Les acheteurs à levier paient cher pour rester : ils sont nombreux et fragiles.' : 'Niveau normal : ni excès d\'acheteurs, ni capitulation.' });
+  }
+  if (w30?.btc) {
+    const ls = w30.longsLoss >= 50 && dd > -12 ? -1 : 0; s += ls;
+    rows.push({ name: 'Longs ouverts depuis 30 j en perte', v: `${fmt(w30.longsLoss, 0)} %`, s: ls,
+      why: ls ? 'Beaucoup d\'acheteurs récents sont coincés et l\'OI n\'a pas baissé : s\'ils sont liquidés, la baisse peut s\'accélérer.' : w30.longsLoss >= 50 ? 'Beaucoup d\'acheteurs récents sont en perte, mais une partie du levier est déjà sortie.' : 'La plupart des acheteurs récents sont en gain : peu de ventes forcées à craindre.' });
+  }
+  const capit = dd <= -25 && px30 <= -20 && f != null && f < 0;
+  const label = capit ? 'Capitulation du levier' : ddS === 2 && s >= 2 ? 'Levier purgé' : s < 0 ? 'Levier encore élevé' : ddS >= 1 ? 'Purge partielle' : 'Purge légère';
+  return { label, s: capit || label === 'Levier purgé' ? 1 : s < 0 ? -1 : 0, score: s, rows, dd, ch7, ch30, px30, top, lastOi, f };
 }

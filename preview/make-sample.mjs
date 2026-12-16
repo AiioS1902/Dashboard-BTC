@@ -1,5 +1,6 @@
 // Données d'exemple pour l'aperçu : valeurs du 11/12/2026 réelles, historiques simulés.
 import { writeFileSync } from 'node:fs';
+import { buildPositions } from '../scripts/positions.mjs';
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
 const day = (i) => new Date(Date.UTC(2026, 11, 11) - i * 864e5).toISOString().slice(0, 10);
 const walk = (n, end, vol, drift) => { const a = [end]; for (let i = 1; i < n; i++) a.push(a[i - 1] * (1 - drift + rnd() * vol)); return a.reverse().map((v, i) => [day(n - 1 - i), v]); };
@@ -55,4 +56,13 @@ const d = {
   })(),
   errors: [], binanceStatus: "exemple (sur le vrai site : lu depuis ton navigateur)",
 };
+
+// Positions à levier : OI simulé (montée pendant la hausse, purge pendant la chute), prix = clôtures
+{
+  const end = Date.UTC(2026, 11, 11, 20), px = closes.map((c) => c[1]);
+  let oi = 22000; const daily = [], hourly = [];
+  for (let i = 0; i < 370; i++) { const t = end - (370 - i) * 864e5; const p = px[Math.min(px.length - 1, 30 + i)]; oi *= 1 + rnd() * 0.04 + (i < 330 ? 0.0015 : -0.006); daily.push([t, 0, oi, oi * p]); }
+  for (let h = 0; h < 24 * 60; h++) { const t = end - (24 * 60 - h) * 36e5; const k = px.length - 60 + Math.floor(h / 24); const p = px[k] * (1 + rnd() * 0.01); oi *= 1 + rnd() * 0.012 - (h < 24 * 40 ? 0.0002 : 0.0001); hourly.push([t, 0, oi, oi * p]); }
+  d.positions = { ...buildPositions(daily, hourly), source: 'OKX (exemple simulé)', oi: daily.map((r) => [day(Math.round((end - r[0]) / 864e5)), Math.round(r[2]), Math.round(r[3] / 1e6)]), ratio: [['2026-12-11', 1.35]] };
+}
 writeFileSync(new URL('./sample.json', import.meta.url), JSON.stringify(d));
