@@ -6,7 +6,7 @@
   "fngBas": true,
   "mvrvBas": true,
   "mstrJour": "2026-12-14",
-  "ibitJour": "2026-12-15",
+  "ibitJour": "2026-12-16",
   "murs": {},
   "fedJour": "2026-12-10",
   "liquidite": "Mixte",
@@ -53,5 +53,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-17T10:42:21.162Z"
+ "updated": "2026-12-17T12:49:01.616Z"
 }
