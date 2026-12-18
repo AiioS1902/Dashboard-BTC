@@ -7,16 +7,30 @@
   "mvrvBas": true,
   "mstrJour": "2026-12-14",
   "ibitJour": "2026-12-17",
-  "murs": {
-   "ask:46200": true,
-   "ask:46000": true
-  },
+  "murs": {},
   "fedJour": "2026-12-10",
   "liquidite": "Mixte",
   "prixRealise": "dessous",
   "coutProduction": "dessous",
   "hashRibbons": "2026-11-24",
-  "sourcesEnPanne": {}
+  "sourcesEnPanne": {
+   "Dollar FRED": {
+    "depuis": "2026-12-18T22:32:49.879Z",
+    "alerte": false
+   },
+   "Taux 10 ans FRED": {
+    "depuis": "2026-12-18T22:32:49.879Z",
+    "alerte": false
+   },
+   "Taux Fed FRED": {
+    "depuis": "2026-12-18T22:32:49.879Z",
+    "alerte": false
+   },
+   "Bilan Fed FRED": {
+    "depuis": "2026-12-18T22:32:49.879Z",
+    "alerte": false
+   }
+  }
  },
  "log": [
   {
@@ -68,5 +82,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-18T20:34:34.663Z"
+ "updated": "2026-12-18T22:32:49.883Z"
 }
