@@ -8,7 +8,8 @@
   "mstrJour": "2026-12-14",
   "ibitJour": "2026-12-17",
   "murs": {
-   "ask:46200": true
+   "ask:46200": true,
+   "ask:46000": true
   },
   "fedJour": "2026-12-10",
   "liquidite": "Mixte",
@@ -18,6 +19,12 @@
   "sourcesEnPanne": {}
  },
  "log": [
+  {
+   "at": "2026-12-18T20:34:34.663Z",
+   "key": "mur",
+   "text": "Prix à 0,9 % d'un mur de vente (résistance) : 358 BTC vers 46 000 $, présent depuis 6 passages",
+   "sent": false
+  },
   {
    "at": "2026-12-18T16:37:15.895Z",
    "key": "mur",
@@ -61,5 +68,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-18T18:44:34.693Z"
+ "updated": "2026-12-18T20:34:34.663Z"
 }
