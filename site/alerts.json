@@ -14,14 +14,6 @@
   "coutProduction": "dessous",
   "hashRibbons": "2026-11-24",
   "sourcesEnPanne": {
-   "Dollar FRED": {
-    "depuis": "2026-12-18T22:32:49.879Z",
-    "alerte": false
-   },
-   "Taux 10 ans FRED": {
-    "depuis": "2026-12-18T22:32:49.879Z",
-    "alerte": false
-   },
    "Taux Fed FRED": {
     "depuis": "2026-12-18T22:32:49.879Z",
     "alerte": false
@@ -82,5 +74,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-18T22:32:49.883Z"
+ "updated": "2026-12-19T00:52:55.408Z"
 }
