@@ -6,10 +6,8 @@
   "fngBas": true,
   "mvrvBas": true,
   "mstrJour": "2026-12-14",
-  "ibitJour": "2026-12-17",
-  "murs": {
-   "ask:47400": true
-  },
+  "ibitJour": "2026-12-18",
+  "murs": {},
   "fedJour": "2026-12-10",
   "liquidite": "Mixte",
   "prixRealise": "dessous",
@@ -24,16 +22,8 @@
     "depuis": "2026-12-18T22:32:49.879Z",
     "alerte": false
    },
-   "Dollar FRED": {
-    "depuis": "2026-12-19T16:35:30.944Z",
-    "alerte": false
-   },
-   "Prime Coinbase": {
-    "depuis": "2026-12-19T16:35:30.944Z",
-    "alerte": false
-   },
-   "Carnet Coinbase": {
-    "depuis": "2026-12-19T16:35:30.944Z",
+   "Taux 10 ans FRED": {
+    "depuis": "2026-12-19T18:37:00.860Z",
     "alerte": false
    }
   }
@@ -94,5 +84,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-19T16:35:30.947Z"
+ "updated": "2026-12-19T18:37:00.863Z"
 }
