@@ -21,6 +21,10 @@
    "Bilan Fed FRED": {
     "depuis": "2026-12-18T22:32:49.879Z",
     "alerte": false
+   },
+   "M2 FRED": {
+    "depuis": "2026-12-19T10:31:48.372Z",
+    "alerte": false
    }
   }
  },
@@ -74,5 +78,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-19T08:38:24.447Z"
+ "updated": "2026-12-19T10:31:48.374Z"
 }
