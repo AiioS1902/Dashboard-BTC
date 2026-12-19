@@ -7,7 +7,9 @@
   "mvrvBas": true,
   "mstrJour": "2026-12-14",
   "ibitJour": "2026-12-18",
-  "murs": {},
+  "murs": {
+   "ask:47400": true
+  },
   "fedJour": "2026-12-10",
   "liquidite": "Mixte",
   "prixRealise": "dessous",
@@ -29,10 +31,20 @@
    "M2 FRED": {
     "depuis": "2026-12-19T20:31:48.748Z",
     "alerte": false
+   },
+   "Taux 10 ans FRED": {
+    "depuis": "2026-12-19T22:29:14.756Z",
+    "alerte": false
    }
   }
  },
  "log": [
+  {
+   "at": "2026-12-19T22:29:14.759Z",
+   "key": "mur",
+   "text": "Prix à 0,6 % d'un mur de vente (résistance) : 280 BTC vers 47 400 $, présent depuis 7 passages",
+   "sent": false
+  },
   {
    "at": "2026-12-19T16:35:30.947Z",
    "key": "mur",
@@ -88,5 +100,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-19T20:31:48.751Z"
+ "updated": "2026-12-19T22:29:14.759Z"
 }
