@@ -7,7 +7,9 @@
   "mvrvBas": true,
   "mstrJour": "2026-12-14",
   "ibitJour": "2026-12-17",
-  "murs": {},
+  "murs": {
+   "ask:47400": true
+  },
   "fedJour": "2026-12-10",
   "liquidite": "Mixte",
   "prixRealise": "dessous",
@@ -22,17 +24,27 @@
     "depuis": "2026-12-18T22:32:49.879Z",
     "alerte": false
    },
-   "Taux 10 ans FRED": {
-    "depuis": "2026-12-19T12:42:43.194Z",
+   "Dollar FRED": {
+    "depuis": "2026-12-19T16:35:30.944Z",
     "alerte": false
    },
-   "M2 FRED": {
-    "depuis": "2026-12-19T14:30:45.989Z",
+   "Prime Coinbase": {
+    "depuis": "2026-12-19T16:35:30.944Z",
+    "alerte": false
+   },
+   "Carnet Coinbase": {
+    "depuis": "2026-12-19T16:35:30.944Z",
     "alerte": false
    }
   }
  },
  "log": [
+  {
+   "at": "2026-12-19T16:35:30.947Z",
+   "key": "mur",
+   "text": "Prix à 0,5 % d'un mur de vente (résistance) : 385 BTC vers 47 400 $, présent depuis 6 passages",
+   "sent": false
+  },
   {
    "at": "2026-12-18T20:34:34.663Z",
    "key": "mur",
@@ -82,5 +94,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-19T14:30:45.991Z"
+ "updated": "2026-12-19T16:35:30.947Z"
 }
