@@ -22,8 +22,8 @@
     "depuis": "2026-12-20T04:39:00.861Z",
     "alerte": false
    },
-   "M2 FRED": {
-    "depuis": "2026-12-20T06:49:49.552Z",
+   "Taux 10 ans FRED": {
+    "depuis": "2026-12-20T08:41:11.809Z",
     "alerte": false
    }
   }
@@ -108,5 +108,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-20T06:49:49.554Z"
+ "updated": "2026-12-20T08:41:11.812Z"
 }
