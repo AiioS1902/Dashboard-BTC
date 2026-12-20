@@ -15,7 +15,7 @@ jobs:
         with: { node-version: 22 }
       - name: Lire les sources
         run: node scripts/fetch-data.mjs
-        env: { DEBUG_SOURCES: '1' }
+        env: { DEBUG_SOURCES: '1', FRED_API_KEY: '${{ secrets.FRED_API_KEY }}' }
       - name: Alertes (sans Telegram)
         run: node scripts/alerts.mjs
       - name: Résumé des planchers
