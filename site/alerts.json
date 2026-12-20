@@ -21,18 +21,6 @@
    "Taux Fed FRED": {
     "depuis": "2026-12-20T04:39:00.861Z",
     "alerte": false
-   },
-   "Taux 10 ans FRED": {
-    "depuis": "2026-12-20T08:41:11.809Z",
-    "alerte": false
-   },
-   "Dollar FRED": {
-    "depuis": "2026-12-20T10:31:51.402Z",
-    "alerte": false
-   },
-   "M2 FRED": {
-    "depuis": "2026-12-20T10:31:51.402Z",
-    "alerte": false
    }
   }
  },
@@ -116,5 +104,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-20T10:31:51.404Z"
+ "updated": "2026-12-20T12:45:33.945Z"
 }
