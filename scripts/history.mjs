@@ -8,11 +8,30 @@ async function get(url, text) {
   if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`);
   return text ? r.text() : r.json();
 }
-const fredCsv = async (id, lagDays = 0) => {
+// FRED : pause et nouveaux essais (403 fréquents depuis GitHub depuis le 19/12/2026) ;
+// API officielle si le secret FRED_API_KEY existe.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fredRows = async (id) => {
+  const key = process.env.FRED_API_KEY;
+  if (key) {
+    const j = await get(`https://api.stlouisfed.org/fred/series/observations?series_id=${id}&api_key=${key}&file_type=json&observation_start=2010-01-01`);
+    return j.observations.map((o) => [o.date, o.value]);
+  }
   const txt = await get(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=2010-01-01`, true);
-  return txt.trim().split('\n').slice(1).map((l) => l.split(','))
-    .filter(([, v]) => v && v !== '.' && !isNaN(+v))
-    .map(([d, v]) => [day(Date.parse(d) + lagDays * 864e5), +v]);
+  return txt.trim().split('\n').slice(1).map((l) => l.split(','));
+};
+const fredCsv = async (id, lagDays = 0) => {
+  for (let k = 0; ; k++) {
+    await sleep(1500);
+    try {
+      return (await fredRows(id))
+        .filter(([, v]) => v && v !== '.' && !isNaN(+v))
+        .map(([d, v]) => [day(Date.parse(d) + lagDays * 864e5), +v]);
+    } catch (e) {
+      if (k >= 3) throw new Error(String(e.message).replace(/api_key=[^&]+/, 'api_key=***'));
+      await sleep([5000, 15000, 30000][k]);
+    }
+  }
 };
 
 // Dernier index d'une série datée <= date (recherche dichotomique)

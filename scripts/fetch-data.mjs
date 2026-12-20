@@ -19,11 +19,42 @@ async function get(url, opt = {}) {
 async function step(name, fn) {
   try { return await fn(); } catch (e) { errors.push({ source: name, message: String(e.message || e) }); console.error(`✗ ${name}: ${e.message}`); return null; }
 }
-const fredCsv = async (id, days) => {
-  const start = day(Date.now() - days * 864e5);
+// FRED : depuis le 19/12/2026, FRED renvoie souvent HTTP 403 aux serveurs de GitHub quand on enchaîne
+// les appels (surtout en parallèle). Donc : un appel à la fois, une pause entre deux, et jusqu'à
+// 4 essais espacés. Si le secret FRED_API_KEY existe, on passe par l'API officielle (clé gratuite),
+// plus tolérante ; sinon par le fichier CSV public.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fredLast = 0;
+const fredOnce = async (id, start) => {
+  const wait = fredLast + 1500 - Date.now();
+  if (wait > 0) await sleep(wait);
+  fredLast = Date.now();
+  const key = process.env.FRED_API_KEY;
+  if (key) {
+    const j = await get(`https://api.stlouisfed.org/fred/series/observations?series_id=${id}&api_key=${key}&file_type=json&observation_start=${start}`);
+    return j.observations.filter((o) => o.value !== '.' && !isNaN(+o.value)).map((o) => [o.date, +o.value]);
+  }
   const txt = await get(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=${start}`, { text: true });
   return txt.trim().split('\n').slice(1).map((l) => l.split(',')).filter(([, v]) => v && v !== '.' && !isNaN(+v)).map(([d, v]) => [d, +v]);
 };
+let fredQueue = Promise.resolve();
+const fredCsv = (id, days) => {
+  const start = day(Date.now() - days * 864e5);
+  const run = async () => {
+    for (let k = 0; ; k++) {
+      try { return await fredOnce(id, start); } catch (e) {
+        if (k >= 3) throw e;
+        await sleep([5000, 15000, 30000][k]);
+      }
+    }
+  };
+  const p = fredQueue.then(run, run);
+  fredQueue = p.catch(() => {});
+  return p;
+};
+// Si une série FRED reste en échec, on garde la dernière valeur connue (l'erreur reste affichée
+// dans « État des sources » et l'alerte « source en panne » fonctionne toujours).
+const keepPrev = (name, cur, old) => (cur ?? (old && errors.some((e) => e.source === name) ? { ...old, stale: true } : null));
 
 const prev = await readFile(OUT, 'utf8').then(JSON.parse).catch(() => ({}));
 const hist = await readFile(HIST, 'utf8').then(JSON.parse).catch(() => ({ dominance: [], score: [], premium: [] }));
@@ -144,26 +175,26 @@ d.mvrv = await step('MVRV Coin Metrics', async () => {
   return { value: s.at(-1)[1], date: s.at(-1)[0], series: s };
 });
 
-d.dollar = await step('Dollar FRED', async () => ({ series: await fredCsv('DTWEXBGS', 200) }));
-d.us10y = await step('Taux 10 ans FRED', async () => ({ series: await fredCsv('DGS10', 120) }));
-d.m2 = await step('M2 FRED', async () => ({ series: await fredCsv('M2SL', 1500) }));
+d.dollar = keepPrev('Dollar FRED', await step('Dollar FRED', async () => ({ series: await fredCsv('DTWEXBGS', 200) })), prev.dollar);
+d.us10y = keepPrev('Taux 10 ans FRED', await step('Taux 10 ans FRED', async () => ({ series: await fredCsv('DGS10', 120) })), prev.us10y);
+d.m2 = keepPrev('M2 FRED', await step('M2 FRED', async () => ({ series: await fredCsv('M2SL', 1500) })), prev.m2);
 // Liquidité macro (FRED) : taux directeur de la Fed (fourchette), bilan de la Fed,
 // liquidité nette = bilan - compte du Trésor (TGA) - reverse repo (RRP), en milliards de dollars.
 // Taux : on ne garde que les dates de changement (et le dernier jour) pour alléger data.json.
-d.fedrate = await step('Taux Fed FRED', async () => {
-  const [hi, lo] = await Promise.all([fredCsv('DFEDTARU', 1100), fredCsv('DFEDTARL', 1100)]);
+d.fedrate = keepPrev('Taux Fed FRED', await step('Taux Fed FRED', async () => {
+  const hi = await fredCsv('DFEDTARU', 1100), lo = await fredCsv('DFEDTARL', 1100);
   const loAt = new Map(lo);
   return { series: hi.filter((x, i) => !i || i === hi.length - 1 || x[1] !== hi[i - 1][1]).map(([dt, v]) => [dt, v, loAt.get(dt) ?? v - 0.25]) };
-});
-d.fedbs = await step('Bilan Fed FRED', async () => {
-  const [walcl, tga, rrp] = await Promise.all([fredCsv('WALCL', 1100), fredCsv('WTREGEN', 1100), fredCsv('RRPONTSYD', 1100)]);
+}), prev.fedrate);
+d.fedbs = keepPrev('Bilan Fed FRED', await step('Bilan Fed FRED', async () => {
+  const walcl = await fredCsv('WALCL', 1100), tga = await fredCsv('WTREGEN', 1100), rrp = await fredCsv('RRPONTSYD', 1100);
   const at = (s, dt) => { let b = null; for (const [x, v] of s) { if (x <= dt) b = v; else break; } return b; };
   // WALCL et WTREGEN en millions de $ (chaque mercredi), RRPONTSYD en milliards de $ (chaque jour)
   return {
     balance: walcl.map(([dt, v]) => [dt, Math.round(v / 1000)]),
     net: walcl.map(([dt, v]) => { const t = at(tga, dt), r = at(rrp, dt); return t == null || r == null ? null : [dt, Math.round((v - t) / 1000 - r)]; }).filter(Boolean),
   };
-});
+}), prev.fedbs);
 d.stables = await step('Stablecoins DefiLlama', async () => {
   const j = await get('https://stablecoins.llama.fi/stablecoincharts/all');
   return { series: j.slice(-120).map((x) => [day(+x.date * 1000), +x.totalCirculatingUSD.peggedUSD]) };
