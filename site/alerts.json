@@ -13,7 +13,12 @@
   "prixRealise": "dessous",
   "coutProduction": "dessous",
   "hashRibbons": "2026-11-24",
-  "sourcesEnPanne": {}
+  "sourcesEnPanne": {
+   "M2 FRED": {
+    "depuis": "2026-12-20T22:45:02.077Z",
+    "alerte": false
+   }
+  }
  },
  "log": [
   {
@@ -101,5 +106,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-20T20:52:45.763Z"
+ "updated": "2026-12-20T22:45:02.080Z"
 }
