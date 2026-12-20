@@ -7,9 +7,7 @@
   "mvrvBas": true,
   "mstrJour": "2026-12-14",
   "ibitJour": "2026-12-18",
-  "murs": {
-   "ask:47400": true
-  },
+  "murs": {},
   "fedJour": "2026-12-10",
   "liquidite": "Mixte",
   "prixRealise": "dessous",
@@ -18,27 +16,31 @@
   "sourcesEnPanne": {
    "Taux Fed FRED": {
     "depuis": "2026-12-18T22:32:49.879Z",
-    "alerte": false
+    "alerte": true
    },
    "Bilan Fed FRED": {
     "depuis": "2026-12-18T22:32:49.879Z",
-    "alerte": false
-   },
-   "Dollar FRED": {
-    "depuis": "2026-12-19T20:31:48.748Z",
-    "alerte": false
+    "alerte": true
    },
    "M2 FRED": {
     "depuis": "2026-12-19T20:31:48.748Z",
-    "alerte": false
-   },
-   "Taux 10 ans FRED": {
-    "depuis": "2026-12-19T22:29:14.756Z",
     "alerte": false
    }
   }
  },
  "log": [
+  {
+   "at": "2026-12-20T00:50:12.417Z",
+   "key": "source",
+   "text": "Source en panne depuis plus de 24 h : Taux Fed FRED (HTTP 403). Les indicateurs qui en dépendent sont « indisponibles » sur la page",
+   "sent": false
+  },
+  {
+   "at": "2026-12-20T00:50:12.417Z",
+   "key": "source",
+   "text": "Source en panne depuis plus de 24 h : Bilan Fed FRED (HTTP 403). Les indicateurs qui en dépendent sont « indisponibles » sur la page",
+   "sent": false
+  },
   {
    "at": "2026-12-19T22:29:14.759Z",
    "key": "mur",
@@ -100,5 +102,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-19T22:29:14.759Z"
+ "updated": "2026-12-20T00:50:12.417Z"
 }
