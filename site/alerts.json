@@ -14,21 +14,19 @@
   "coutProduction": "dessous",
   "hashRibbons": "2026-11-24",
   "sourcesEnPanne": {
-   "Taux Fed FRED": {
-    "depuis": "2026-12-18T22:32:49.879Z",
-    "alerte": true
-   },
    "Bilan Fed FRED": {
     "depuis": "2026-12-18T22:32:49.879Z",
     "alerte": true
-   },
-   "M2 FRED": {
-    "depuis": "2026-12-19T20:31:48.748Z",
-    "alerte": false
    }
   }
  },
  "log": [
+  {
+   "at": "2026-12-20T02:39:38.671Z",
+   "key": "source",
+   "text": "Source rétablie : Taux Fed FRED",
+   "sent": false
+  },
   {
    "at": "2026-12-20T00:50:12.417Z",
    "key": "source",
@@ -102,5 +100,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-20T00:50:12.417Z"
+ "updated": "2026-12-20T02:39:38.671Z"
 }
