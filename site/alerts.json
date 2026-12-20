@@ -17,6 +17,14 @@
    "Bilan Fed FRED": {
     "depuis": "2026-12-18T22:32:49.879Z",
     "alerte": true
+   },
+   "Taux 10 ans FRED": {
+    "depuis": "2026-12-20T04:39:00.861Z",
+    "alerte": false
+   },
+   "Taux Fed FRED": {
+    "depuis": "2026-12-20T04:39:00.861Z",
+    "alerte": false
    }
   }
  },
@@ -100,5 +108,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-20T02:39:38.671Z"
+ "updated": "2026-12-20T04:39:00.865Z"
 }
