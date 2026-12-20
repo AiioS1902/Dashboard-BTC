@@ -13,18 +13,15 @@
   "prixRealise": "dessous",
   "coutProduction": "dessous",
   "hashRibbons": "2026-11-24",
-  "sourcesEnPanne": {
-   "Bilan Fed FRED": {
-    "depuis": "2026-12-18T22:32:49.879Z",
-    "alerte": true
-   },
-   "Taux 10 ans FRED": {
-    "depuis": "2026-12-20T14:46:54.733Z",
-    "alerte": false
-   }
-  }
+  "sourcesEnPanne": {}
  },
  "log": [
+  {
+   "at": "2026-12-20T16:55:50.508Z",
+   "key": "source",
+   "text": "Source rétablie : Bilan Fed FRED",
+   "sent": false
+  },
   {
    "at": "2026-12-20T02:39:38.671Z",
    "key": "source",
@@ -104,5 +101,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-20T15:10:50.131Z"
+ "updated": "2026-12-20T16:55:50.508Z"
 }
