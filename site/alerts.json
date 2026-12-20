@@ -13,7 +13,16 @@
   "prixRealise": "dessous",
   "coutProduction": "dessous",
   "hashRibbons": "2026-11-24",
-  "sourcesEnPanne": {}
+  "sourcesEnPanne": {
+   "Taux 10 ans FRED": {
+    "depuis": "2026-12-20T18:48:35.128Z",
+    "alerte": false
+   },
+   "M2 FRED": {
+    "depuis": "2026-12-20T18:48:35.128Z",
+    "alerte": false
+   }
+  }
  },
  "log": [
   {
@@ -101,5 +110,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-20T16:55:50.508Z"
+ "updated": "2026-12-20T18:48:35.131Z"
 }
