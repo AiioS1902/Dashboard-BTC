@@ -14,12 +14,8 @@
   "coutProduction": "dessous",
   "hashRibbons": "2026-11-24",
   "sourcesEnPanne": {
-   "Taux Fed FRED": {
-    "depuis": "2026-12-21T01:24:08.572Z",
-    "alerte": false
-   },
-   "Bilan Fed FRED": {
-    "depuis": "2026-12-21T05:01:50.636Z",
+   "M2 FRED": {
+    "depuis": "2026-12-21T07:20:42.763Z",
     "alerte": false
    }
   }
@@ -110,5 +106,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-21T05:01:50.638Z"
+ "updated": "2026-12-21T07:20:42.767Z"
 }
