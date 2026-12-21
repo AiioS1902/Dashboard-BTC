@@ -13,12 +13,7 @@
   "prixRealise": "dessous",
   "coutProduction": "dessous",
   "hashRibbons": "2026-11-24",
-  "sourcesEnPanne": {
-   "Taux Fed FRED": {
-    "depuis": "2026-12-21T09:01:50.790Z",
-    "alerte": false
-   }
-  }
+  "sourcesEnPanne": {}
  },
  "log": [
   {
@@ -106,5 +101,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-21T09:01:50.793Z"
+ "updated": "2026-12-21T10:54:44.756Z"
 }
