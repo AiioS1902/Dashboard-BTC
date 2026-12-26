@@ -7,9 +7,7 @@
   "mvrvBas": true,
   "mstrJour": "2026-12-21",
   "ibitJour": "2026-12-24",
-  "murs": {
-   "ask:50200": true
-  },
+  "murs": {},
   "fedJour": "2026-12-10",
   "liquidite": "Mixte",
   "prixRealise": "dessus",
@@ -169,5 +167,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-25T22:39:01.983Z"
+ "updated": "2026-12-26T00:55:49.310Z"
 }
