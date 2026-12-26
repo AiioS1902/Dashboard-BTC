@@ -10,12 +10,18 @@
   "murs": {},
   "fedJour": "2026-12-10",
   "liquidite": "Mixte",
-  "prixRealise": "dessus",
+  "prixRealise": "dessous",
   "coutProduction": "dessus",
   "hashRibbons": "2026-11-24",
   "sourcesEnPanne": {}
  },
  "log": [
+  {
+   "at": "2026-12-26T04:45:21.096Z",
+   "key": "prixRealise",
+   "text": "BTC (48 887 $) passe SOUS le prix réalisé (49 442 $, -1,1 %) : le détenteur moyen est en perte. Zone touchée à chaque bas de cycle (par le passé : jusqu'à 44 % dessous)",
+   "sent": false
+  },
   {
    "at": "2026-12-25T22:39:01.983Z",
    "key": "mur",
@@ -167,5 +173,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-26T02:45:45.592Z"
+ "updated": "2026-12-26T04:45:21.096Z"
 }
