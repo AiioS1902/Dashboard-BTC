@@ -10,12 +10,18 @@
   "murs": {},
   "fedJour": "2026-12-10",
   "liquidite": "Mixte",
-  "prixRealise": "dessous",
+  "prixRealise": "dessus",
   "coutProduction": "dessus",
   "hashRibbons": "2026-11-24",
   "sourcesEnPanne": {}
  },
  "log": [
+  {
+   "at": "2026-12-27T18:40:05.869Z",
+   "key": "prixRealise",
+   "text": "BTC (50 105 $) repasse AU-DESSUS du prix réalisé (49 435 $, +1,4 %) : le détenteur moyen revient en gain, souvent le signe que le bas de cycle est derrière",
+   "sent": false
+  },
   {
    "at": "2026-12-26T04:45:21.096Z",
    "key": "prixRealise",
@@ -173,5 +179,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-27T16:35:34.635Z"
+ "updated": "2026-12-27T18:40:05.869Z"
 }
