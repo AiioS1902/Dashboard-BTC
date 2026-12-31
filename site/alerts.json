@@ -13,12 +13,7 @@
   "prixRealise": "dessus",
   "coutProduction": "dessus",
   "hashRibbons": "2026-11-24",
-  "sourcesEnPanne": {
-   "Funding Kraken Futures": {
-    "depuis": "2026-12-31T12:51:39.869Z",
-    "alerte": false
-   }
-  }
+  "sourcesEnPanne": {}
  },
  "log": [
   {
@@ -208,5 +203,5 @@
    "sent": false
   }
  ],
- "updated": "2026-12-31T12:51:39.872Z"
+ "updated": "2026-12-31T14:51:28.921Z"
 }
