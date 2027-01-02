@@ -6,16 +6,22 @@
   "fngBas": true,
   "mvrvBas": true,
   "mstrJour": "2026-12-21",
-  "ibitJour": "2026-12-30",
+  "ibitJour": "2026-12-31",
   "murs": {},
   "fedJour": "2026-12-10",
   "liquidite": "Mixte",
   "prixRealise": "dessous",
-  "coutProduction": "dessus",
+  "coutProduction": "dessous",
   "hashRibbons": "2026-11-24",
   "sourcesEnPanne": {}
  },
  "log": [
+  {
+   "at": "2027-01-02T00:54:09.926Z",
+   "key": "coutProduction",
+   "text": "BTC (46 760 $) passe sous le coût de production estimé des mineurs (électricité 48 731 $, -4,0 %) : capitulation des mineurs possible",
+   "sent": false
+  },
   {
    "at": "2027-01-01T22:36:32.956Z",
    "key": "prixRealise",
@@ -215,5 +221,5 @@
    "sent": false
   }
  ],
- "updated": "2027-01-01T22:36:32.956Z"
+ "updated": "2027-01-02T00:54:09.926Z"
 }
